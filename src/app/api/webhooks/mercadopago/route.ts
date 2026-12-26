@@ -1,0 +1,351 @@
+import crypto from "crypto";
+import { NextResponse } from "next/server";
+import { dispatchN8nEvent } from "@/services/n8n";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+function verifyMercadoPagoSignature(request: Request, dataId: string): boolean {
+  const secret = process.env.MERCADO_PAGO_WEBHOOK_SECRET;
+  if (!secret || secret.includes("reemplazar")) {
+    return true;
+  }
+
+  const xSignature = request.headers.get("x-signature");
+  const xRequestId = request.headers.get("x-request-id");
+  if (!xSignature || !xRequestId) return false;
+
+  const parts = Object.fromEntries(
+    xSignature.split(",").map((kv) => {
+      const [k, v] = kv.trim().split("=");
+      return [k, v];
+    })
+  );
+
+  const ts = parts.ts;
+  const v1 = parts.v1;
+  if (!ts || !v1) return false;
+
+  const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`;
+  const expected = crypto
+    .createHmac("sha256", secret)
+    .update(manifest)
+    .digest("hex");
+
+  const expectedBuf = Buffer.from(expected);
+  const v1Buf = Buffer.from(v1);
+  if (expectedBuf.length !== v1Buf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, v1Buf);
+}
+
+function parseExternalReference(ref?: string): {
+  userId: string | null;
+  planId: string | null;
+  payerEmail: string;
+} {
+  if (!ref) return { userId: null, planId: null, payerEmail: "" };
+  const [userId, planId, payerEmail] = ref.split("|");
+  return {
+    userId: userId || null,
+    planId: planId || null,
+    payerEmail: payerEmail || "",
+  };
+}
+
+async function resolveUserId(
+  admin: SupabaseClient,
+  userId: string | null,
+  email: string
+): Promise<string | null> {
+  if (userId) return userId;
+  if (!email) return null;
+  const { data: profile } = await admin
+    .from("fc_profiles")
+    .select("user_id")
+    .eq("email", email)
+    .maybeSingle();
+  return (profile?.user_id as string) ?? null;
+}
+
+/**
+ * Webhook unificado de Mercado Pago:
+ * - type = "payment" -> Pago único (Checkout Pro)
+ * - type = "subscription_preapproval" -> Alta / Pausa / Cancelación de suscripción recurrente
+ * - type = "subscription_authorized_payment" -> Renovación mensual/anual cobrada automáticamente
+ */
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as {
+      type?: string;
+      action?: string;
+      data?: { id?: string };
+    };
+
+    const eventType = body.type;
+    const resourceId = body.data?.id ? String(body.data.id) : null;
+    const accessToken = process.env.MERCADO_PAGO_ACCESS_TOKEN;
+
+    if (!eventType || !resourceId) {
+      return NextResponse.json({ received: true });
+    }
+
+    if (!verifyMercadoPagoSignature(request, resourceId)) {
+      return NextResponse.json({ error: "Firma de webhook inválida" }, { status: 401 });
+    }
+
+    if (!accessToken || accessToken.includes("xxxxxxxx")) {
+      return NextResponse.json({ received: true, mode: "unconfigured" });
+    }
+
+    const admin = getSupabaseAdminClient();
+
+    // =========================================================================
+    // A) SUSCRIPCIÓN RECURRENTE (PREAPPROVAL: alta, pausa o cancelación)
+    // =========================================================================
+    if (eventType === "subscription_preapproval") {
+      const mpRes = await fetch(
+        `https://api.mercadopago.com/preapproval/${resourceId}`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      if (!mpRes.ok) {
+        return NextResponse.json(
+          { error: "No se pudo consultar suscripción en MP" },
+          { status: 502 }
+        );
+      }
+
+      const preapproval = (await mpRes.json()) as {
+        id: string;
+        status: string; // pending | authorized | paused | cancelled
+        external_reference?: string;
+        payer_email?: string;
+        auto_recurring?: { transaction_amount?: number };
+      };
+
+      const parsed = parseExternalReference(preapproval.external_reference);
+      const payerEmail = parsed.payerEmail || preapproval.payer_email || "";
+      const planId =
+        parsed.planId === "PRO_ANNUAL" ? "PRO_ANNUAL" : "PRO_MONTHLY";
+
+      if (admin) {
+        const userId = await resolveUserId(admin, parsed.userId, payerEmail);
+        if (userId) {
+          if (preapproval.status === "authorized") {
+            // Margen de 5 días adicionales mientras MP procesa la renovación siguiente
+            const days = planId === "PRO_ANNUAL" ? 370 : 35;
+            const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+            await admin.from("fc_subscriptions").upsert(
+              {
+                user_id: userId,
+                plan: planId,
+                plan_expires_at: expiresAt.toISOString(),
+                mp_preapproval_id: preapproval.id,
+              },
+              { onConflict: "user_id" }
+            );
+          } else if (
+            preapproval.status === "cancelled" ||
+            preapproval.status === "paused"
+          ) {
+            await admin.from("fc_subscriptions").upsert(
+              {
+                user_id: userId,
+                plan: "FREE",
+                mp_preapproval_id: preapproval.id,
+              },
+              { onConflict: "user_id" }
+            );
+          }
+        }
+      }
+
+      if (preapproval.status === "authorized") {
+        await dispatchN8nEvent("payment.approved", {
+          type: "subscription_authorized",
+          mpPreapprovalId: preapproval.id,
+          planId,
+          payerEmail,
+          amountARS: preapproval.auto_recurring?.transaction_amount,
+        });
+      }
+
+      return NextResponse.json({ received: true, status: preapproval.status });
+    }
+
+    // =========================================================================
+    // B) COBRO RECURRENTE DE SUSCRIPCIÓN (RENOVACIÓN MENSUAL / ANUAL)
+    // =========================================================================
+    if (eventType === "subscription_authorized_payment") {
+      const mpRes = await fetch(
+        `https://api.mercadopago.com/authorized_payments/${resourceId}`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      if (!mpRes.ok) {
+        return NextResponse.json(
+          { error: "No se pudo consultar cobro recurrente en MP" },
+          { status: 502 }
+        );
+      }
+
+      const authPayment = (await mpRes.json()) as {
+        id: number;
+        preapproval_id: string;
+        external_reference?: string;
+        transaction_amount: number;
+        payment?: { id?: number; status?: string };
+      };
+
+      const mpStatus = authPayment.payment?.status;
+      const parsed = parseExternalReference(authPayment.external_reference);
+      const planId =
+        parsed.planId === "PRO_ANNUAL" ? "PRO_ANNUAL" : "PRO_MONTHLY";
+
+      if (admin && mpStatus === "approved") {
+        const userId = await resolveUserId(admin, parsed.userId, parsed.payerEmail);
+        const mpPayKey = `sub-${authPayment.payment?.id ?? authPayment.id}`;
+
+        await admin.from("fc_payments").upsert(
+          {
+            user_id: userId,
+            payer_email: parsed.payerEmail,
+            plan_id: planId,
+            amount_ars: Math.round(authPayment.transaction_amount),
+            mp_preference_id: authPayment.preapproval_id,
+            mp_payment_id: mpPayKey,
+            status: "APPROVED",
+            raw_webhook: authPayment,
+          },
+          { onConflict: "mp_payment_id" }
+        );
+
+        if (userId) {
+          const days = planId === "PRO_ANNUAL" ? 370 : 35;
+          const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+          await admin.from("fc_subscriptions").upsert(
+            {
+              user_id: userId,
+              plan: planId,
+              plan_expires_at: expiresAt.toISOString(),
+              mp_preapproval_id: authPayment.preapproval_id,
+            },
+            { onConflict: "user_id" }
+          );
+        }
+
+        await dispatchN8nEvent("payment.approved", {
+          type: "subscription_renewal",
+          mpPaymentId: mpPayKey,
+          mpPreapprovalId: authPayment.preapproval_id,
+          planId,
+          payerEmail: parsed.payerEmail,
+          amountARS: authPayment.transaction_amount,
+        });
+      }
+
+      return NextResponse.json({ received: true, status: mpStatus ?? "unknown" });
+    }
+
+    // =========================================================================
+    // C) PAGO ÚNICO (CHECKOUT PRO -> PACK 1 INFORME)
+    // =========================================================================
+    if (eventType === "payment") {
+      const mpRes = await fetch(
+        `https://api.mercadopago.com/v1/payments/${resourceId}`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+
+      if (!mpRes.ok) {
+        return NextResponse.json(
+          { error: "No se pudo consultar pago en MP" },
+          { status: 502 }
+        );
+      }
+
+      const payment = (await mpRes.json()) as {
+        id: number;
+        status: string;
+        transaction_amount: number;
+        payer?: { email?: string };
+        metadata?: { plan_id?: string; payer_email?: string; user_id?: string | null };
+      };
+
+      const planId = payment.metadata?.plan_id;
+      const payerEmail = payment.metadata?.payer_email || payment.payer?.email || "";
+      const metaUserId = payment.metadata?.user_id || null;
+
+      const mappedStatus =
+        payment.status === "approved"
+          ? "APPROVED"
+          : payment.status === "rejected" || payment.status === "cancelled"
+          ? "REJECTED"
+          : payment.status === "refunded"
+          ? "REFUNDED"
+          : "PENDING";
+
+      if (admin && planId) {
+        const { data: existingPayment } = await admin
+          .from("fc_payments")
+          .select("id, status")
+          .eq("mp_payment_id", String(payment.id))
+          .maybeSingle();
+
+        const alreadyApproved = existingPayment?.status === "APPROVED";
+        const userId = await resolveUserId(admin, metaUserId, payerEmail);
+
+        await admin.from("fc_payments").upsert(
+          {
+            user_id: userId,
+            payer_email: payerEmail,
+            plan_id: planId,
+            amount_ars: Math.round(payment.transaction_amount),
+            mp_payment_id: String(payment.id),
+            status: mappedStatus,
+            raw_webhook: payment,
+          },
+          { onConflict: "mp_payment_id" }
+        );
+
+        if (mappedStatus === "APPROVED" && !alreadyApproved && userId) {
+          if (planId === "SINGLE_REPORT") {
+            const { data: currentSub } = await admin
+              .from("fc_subscriptions")
+              .select("report_credits")
+              .eq("user_id", userId)
+              .maybeSingle();
+            const nextCredits = Number(currentSub?.report_credits ?? 0) + 1;
+            await admin.from("fc_subscriptions").upsert(
+              { user_id: userId, report_credits: nextCredits },
+              { onConflict: "user_id" }
+            );
+          } else if (planId === "PRO_MONTHLY" || planId === "PRO_ANNUAL") {
+            const days = planId === "PRO_ANNUAL" ? 365 : 30;
+            const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+            await admin.from("fc_subscriptions").upsert(
+              {
+                user_id: userId,
+                plan: planId,
+                plan_expires_at: expiresAt.toISOString(),
+              },
+              { onConflict: "user_id" }
+            );
+          }
+        }
+      }
+
+      if (mappedStatus === "APPROVED") {
+        await dispatchN8nEvent("payment.approved", {
+          type: "one_time_payment",
+          mpPaymentId: String(payment.id),
+          amountARS: payment.transaction_amount,
+          planId,
+          payerEmail,
+        });
+      }
+
+      return NextResponse.json({ received: true, status: mappedStatus });
+    }
+
+    return NextResponse.json({ received: true });
+  } catch {
+    return NextResponse.json({ error: "Error procesando webhook" }, { status: 500 });
+  }
+}

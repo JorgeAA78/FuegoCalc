@@ -1,0 +1,250 @@
+{
+  "name": "FuegoCalc — Eventos (Mercado Pago + Leads)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fuegocalc-events",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "a1b2c3d4-1001-4000-8000-000000000001",
+      "name": "Webhook FuegoCalc",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 320],
+      "webhookId": "fuegocalc-events-webhook"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cond-payment-approved",
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "payment.approved",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Pago Aprobado"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cond-lead-quote",
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "lead.equipment_quote",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Lead Equipamiento"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-1002-4000-8000-000000000002",
+      "name": "Enrutar Evento",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [480, 320]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "p-email",
+              "name": "cliente_email",
+              "value": "={{ $json.body.data.payerEmail || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "p-plan",
+              "name": "plan_id",
+              "value": "={{ $json.body.data.planId || 'PRO_MONTHLY' }}",
+              "type": "string"
+            },
+            {
+              "id": "p-type",
+              "name": "tipo_cobro",
+              "value": "={{ $json.body.data.type || 'payment' }}",
+              "type": "string"
+            },
+            {
+              "id": "p-amount",
+              "name": "monto_ars",
+              "value": "={{ $json.body.data.amountARS || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "p-mpid",
+              "name": "mp_referencia",
+              "value": "={{ $json.body.data.mpPaymentId || $json.body.data.mpPreapprovalId || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "p-subject",
+              "name": "asunto_email_cliente",
+              "value": "¡Tu Plan Pro de FuegoCalc ya está activo!",
+              "type": "string"
+            },
+            {
+              "id": "p-body",
+              "name": "cuerpo_email_cliente",
+              "value": "={{ 'Hola,\\n\\nConfirmamos tu pago en FuegoCalc por $' + ($json.body.data.amountARS || 0) + ' ARS (Plan: ' + ($json.body.data.planId || 'Pro') + ').\\n\\nYa tenés habilitado en tu cuenta:\\n- Sectores de incendio ilimitados\\n- PDF Marca Blanca (sin marca de agua)\\n- Exportación a Word editable (.docx)\\n- Guardado de proyectos en la nube\\n\\nIngresá directo a tu calculadora desde FuegoCalc.\\n\\nGracias por elegir FuegoCalc.' }}",
+              "type": "string"
+            },
+            {
+              "id": "p-alert",
+              "name": "mensaje_aviso_admin",
+              "value": "={{ '🔥 Nueva venta en FuegoCalc\\nPlan: ' + ($json.body.data.planId || '') + ' (' + ($json.body.data.type || '') + ')\\nMonto: $' + ($json.body.data.amountARS || 0) + ' ARS\\nCliente: ' + ($json.body.data.payerEmail || 'S/D') + '\\nRef MP: ' + ($json.body.data.mpPaymentId || $json.body.data.mpPreapprovalId || 'S/D') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-1003-4000-8000-000000000003",
+      "name": "Formatear Pago Aprobado",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [760, 200]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "l-name",
+              "name": "contacto_nombre",
+              "value": "={{ $json.body.data.contactName || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "l-email",
+              "name": "contacto_email",
+              "value": "={{ $json.body.data.contactEmail || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "l-phone",
+              "name": "contacto_telefono",
+              "value": "={{ $json.body.data.contactPhone || 'No informado' }}",
+              "type": "string"
+            },
+            {
+              "id": "l-loc",
+              "name": "ubicacion",
+              "value": "={{ ($json.body.data.city || 'S/D') + ', ' + ($json.body.data.province || 'S/D') }}",
+              "type": "string"
+            },
+            {
+              "id": "l-ext",
+              "name": "matafuegos_minimos",
+              "value": "={{ $json.body.data.extinguishersQty || 1 }}",
+              "type": "number"
+            },
+            {
+              "id": "l-res",
+              "name": "resistencia_fuego",
+              "value": "={{ $json.body.data.fireResistanceReq || 'S/D' }}",
+              "type": "string"
+            },
+            {
+              "id": "l-alert",
+              "name": "mensaje_lead",
+              "value": "={{ '🧯 Nuevo pedido de cotización en FuegoCalc\\nNombre: ' + ($json.body.data.contactName || '') + '\\nEmail: ' + ($json.body.data.contactEmail || '') + '\\nTel/WhatsApp: ' + ($json.body.data.contactPhone || 'No informado') + '\\nUbicación: ' + ($json.body.data.city || 'S/D') + ', ' + ($json.body.data.province || 'S/D') + '\\nMatafuegos mín.: ' + ($json.body.data.extinguishersQty || 1) + '\\nResistencia al fuego: ' + ($json.body.data.fireResistanceReq || 'S/D') + '\\nRociadores: ' + ($json.body.data.needsSprinklers ? 'Sí' : 'No') + ' | Detectores: ' + ($json.body.data.needsDetectors ? 'Sí' : 'No') + '\\nDetalle: ' + ($json.body.data.notes || '') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-1004-4000-8000-000000000004",
+      "name": "Formatear Lead Cotizacion",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [760, 440]
+    },
+    {
+      "parameters": {
+        "content": "## Próximos nodos a conectar aquí\n\n**Rama superior (Pago Aprobado):**\n- Conectá un nodo **Gmail / SMTP / Resend** usando `cliente_email`, `asunto_email_cliente` y `cuerpo_email_cliente`.\n- Conectá un nodo **Telegram / WhatsApp** usando `mensaje_aviso_admin`.\n\n**Rama inferior (Lead Equipamiento):**\n- Conectá **Telegram / WhatsApp / Email** usando `mensaje_lead` para derivar la cotización.",
+        "height": 260,
+        "width": 360,
+        "color": 4
+      },
+      "id": "a1b2c3d4-1005-4000-8000-000000000005",
+      "name": "Nota de Configuracion",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1020, 190]
+    }
+  ],
+  "connections": {
+    "Webhook FuegoCalc": {
+      "main": [
+        [
+          {
+            "node": "Enrutar Evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enrutar Evento": {
+      "main": [
+        [
+          {
+            "node": "Formatear Pago Aprobado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Formatear Lead Cotizacion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {}
+}

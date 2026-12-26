@@ -1,0 +1,77 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { calculateSector } from "@/services/fireLoadEngine";
+import type { SectorInput } from "@/types/normativa";
+
+const materialSchema = z.object({
+  id: z.string(),
+  catalogId: z.string().optional(),
+  name: z.string().min(1),
+  weightKg: z.number().min(0),
+  calorificValueMJ: z.number().min(0),
+  risk: z.union([
+    z.literal(1),
+    z.literal(2),
+    z.literal(3),
+    z.literal(4),
+    z.literal(5),
+    z.literal(6),
+    z.literal(7),
+  ]),
+  fireClass: z.enum(["A", "B", "C", "D", "K"]),
+});
+
+const sectorSchema = z.object({
+  id: z.string(),
+  name: z.string().min(1),
+  areaM2: z.number().positive(),
+  floorAreaM2: z.number().positive().optional(),
+  predominantActivity: z.enum([
+    "RESIDENCIAL_ADMINISTRATIVO",
+    "COMERCIAL_INDUSTRIAL_DEPOSITO",
+    "ESPECTACULOS_CULTURA",
+  ]),
+  protectionUse: z.string(),
+  occupancyUse: z.enum(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"]),
+  ventilation: z.enum(["NATURAL", "MECANICA"]),
+  buildingStatus: z.enum(["NUEVO", "EXISTENTE"]),
+  floorLevel: z.enum([
+    "PISO_BAJO",
+    "PISO_ALTO",
+    "PRIMER_SUBSUELO",
+    "SEGUNDO_SUBSUELO_O_INFERIOR",
+    "AIRE_LIBRE",
+  ]),
+  buildingHeightM: z.number().min(0),
+  upperFloorsCount: z.number().int().min(0),
+  totalAccumulatedFloorAreaM2: z.number().positive().optional(),
+  declaredOccupants: z.number().int().positive().optional(),
+  maxTravelDistanceM: z.number().positive().optional(),
+  isInteriorGroundFloor: z.boolean().optional(),
+  hasFuelDispensing: z.boolean().optional(),
+  hasFlammableLiquidOver1m2: z.boolean().optional(),
+  hasLiquidStorageOver3000L: z.boolean().optional(),
+  materials: z.array(materialSchema),
+});
+
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const parsed = sectorSchema.safeParse(body);
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Datos inválidos para el cálculo", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const result = calculateSector(parsed.data as SectorInput);
+    return NextResponse.json({ ok: true, result });
+  } catch {
+    return NextResponse.json(
+      { error: "Error procesando la solicitud de cálculo" },
+      { status: 500 }
+    );
+  }
+}

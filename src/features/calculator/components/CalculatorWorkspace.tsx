@@ -1,0 +1,254 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  Building2,
+  Crown,
+  FileSpreadsheet,
+  Flame,
+  Lock,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
+import { calculateSector } from "@/services/fireLoadEngine";
+import { PRESET_SECTORS, useFireProject } from "@/hooks/useFireProject";
+import { usePlan } from "@/hooks/usePlan";
+import { cn } from "@/utils/formatters";
+import { SectorForm } from "./SectorForm";
+import { MaterialsManager } from "./MaterialsManager";
+import { ReportMetadataForm } from "./ReportMetadataForm";
+import { ResultsPanel } from "./ResultsPanel";
+import { CloudProjectsBar } from "./CloudProjectsBar";
+
+type ActiveTab = "sector" | "materials" | "metadata";
+
+export function CalculatorWorkspace() {
+  const { isPro, plan } = usePlan();
+  const {
+    project,
+    activeSector,
+    activeSectorIndex,
+    setActiveSectorIndex,
+    updateActiveSector,
+    addSector,
+    removeSector,
+    loadPresetIntoActiveSector,
+    updateEstablishment,
+    updateProfessional,
+    resetProject,
+    replaceProject,
+  } = useFireProject();
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>("sector");
+  const [sectorLimitMsg, setSectorLimitMsg] = useState(false);
+
+  const allResults = useMemo(
+    () => project.sectors.map((sec) => calculateSector(sec)),
+    [project.sectors]
+  );
+
+  const activeResult = allResults[activeSectorIndex] ?? allResults[0];
+
+  const handleAddSectorClick = () => {
+    if (project.sectors.length >= plan.limits.maxSectorsPerProject) {
+      setSectorLimitMsg(true);
+      return;
+    }
+    setSectorLimitMsg(false);
+    addSector();
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      {/* Encabezado + Presets rápidos */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between mb-6">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            Calculadora de Carga de Fuego — Decreto Nº 351/79
+          </h1>
+          <p className="text-sm text-slate-600 mt-0.5">
+            Anexo VII · Capítulo 18 (Protección contra Incendios). Resultados automáticos en tiempo real.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-slate-500">Cargar ejemplo:</span>
+          {(
+            [
+              ["deposito", "Depósito"],
+              ["oficina", "Oficinas"],
+              ["comercio", "Comercio"],
+              ["taller", "Taller / Pintura"],
+            ] as [keyof typeof PRESET_SECTORS, string][]
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => loadPresetIntoActiveSector(key)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-orange-300 hover:bg-orange-50 hover:text-orange-700 transition-colors cursor-pointer"
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={resetProject}
+            title="Restablecer proyecto de ejemplo"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reiniciar
+          </button>
+        </div>
+      </div>
+
+      {/* Barra de guardado en Supabase */}
+      <CloudProjectsBar project={project} onLoadProject={replaceProject} />
+
+      {/* Barra Multi-Sector (Free = 1 sector, Pro = ilimitados) */}
+      <div className="mb-5 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {project.sectors.map((sec, idx) => {
+            const isActive = idx === activeSectorIndex;
+            const res = allResults[idx];
+            return (
+              <div
+                key={sec.id}
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all",
+                  isActive
+                    ? "border-orange-500 bg-orange-50 text-orange-900"
+                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => setActiveSectorIndex(idx)}
+                  className="flex items-center gap-2 cursor-pointer"
+                >
+                  <span>{sec.name}</span>
+                  <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700 border border-slate-200">
+                    {res.fireLoadKgM2} kg/m² · {res.fireResistance}
+                  </span>
+                </button>
+                {project.sectors.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeSector(idx)}
+                    className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                    title="Eliminar sector"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={handleAddSectorClick}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg border border-dashed px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+              isPro
+                ? "border-slate-300 text-slate-700 hover:border-orange-400 hover:bg-orange-50 hover:text-orange-700"
+                : "border-amber-300 bg-amber-50/70 text-amber-800 hover:bg-amber-100"
+            )}
+          >
+            {isPro ? <Plus className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+            Agregar Sector {!isPro && "(Pro)"}
+          </button>
+        </div>
+
+        {sectorLimitMsg && !isPro && (
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+            <span className="flex items-center gap-1.5">
+              <Crown className="h-4 w-4 text-amber-600 shrink-0" />
+              El Plan Gratuito incluye <strong>1 sector de incendio</strong>. Activá Pro (o probá el botón &ldquo;Probar Pro&rdquo; arriba) para proyectos multi-sector consolidados.
+            </span>
+            <Link
+              href="/planes"
+              className="font-bold text-orange-700 underline hover:text-orange-800"
+            >
+              Ver Planes →
+            </Link>
+          </div>
+        )}
+      </div>
+
+      {/* Layout Principal 2 Columnas */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+        {/* Columna Izquierda: Formulario por pasos */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* Sub-tabs */}
+          <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-200/70 p-1">
+            {(
+              [
+                { id: "sector", label: "1. Sector y Edificio", icon: Building2 },
+                {
+                  id: "materials",
+                  label: `2. Materiales (${activeSector.materials.length})`,
+                  icon: Flame,
+                },
+                { id: "metadata", label: "3. Carátula e Informe", icon: FileSpreadsheet },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(
+                    "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all cursor-pointer",
+                    active
+                      ? "bg-white text-slate-900 shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  )}
+                >
+                  <Icon className={cn("h-4 w-4", active && "text-orange-600")} />
+                  <span className="truncate">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeTab === "sector" && (
+            <SectorForm sector={activeSector} onChange={updateActiveSector} />
+          )}
+
+          {activeTab === "materials" && (
+            <MaterialsManager
+              materials={activeSector.materials}
+              calculation={activeResult}
+              onChangeMaterials={(materials) =>
+                updateActiveSector((prev) => ({ ...prev, materials }))
+              }
+            />
+          )}
+
+          {activeTab === "metadata" && (
+            <ReportMetadataForm
+              establishment={project.establishment}
+              professional={project.professional}
+              onChangeEstablishment={updateEstablishment}
+              onChangeProfessional={updateProfessional}
+            />
+          )}
+        </div>
+
+        {/* Columna Derecha: Resultados Normativos en Vivo */}
+        <div className="lg:col-span-5 lg:sticky lg:top-20">
+          <ResultsPanel
+            project={project}
+            activeResult={activeResult}
+            allResults={allResults}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
