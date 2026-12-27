@@ -116,6 +116,7 @@ export async function createMercadoPagoPreference(
         unit_price: plan.priceARS,
       },
     ],
+    statement_descriptor: "FUEGOCALC",
     payer: {
       email: input.payerEmail,
     },
