@@ -51,7 +51,14 @@ export async function createMercadoPagoPreference(
     }
 
     const frequency = input.planId === "PRO_ANNUAL" ? 12 : 1;
-    const externalReference = `${input.userId ?? ""}|${plan.id}|${input.payerEmail}`;
+    const cleanAppUrl = appUrl.replace(/\/+$/, "");
+    // Mercado Pago /preapproval solo permite caracteres alfanuméricos, guiones y guiones bajos en external_reference y ASCII limpio en reason
+    const safeUserId = (input.userId ?? "anon").replace(/[^a-zA-Z0-9-]/g, "");
+    const externalReference = `${plan.id}__${safeUserId}`;
+    const cleanReason =
+      input.planId === "PRO_ANNUAL"
+        ? "FuegoCalc Estudio Anual"
+        : "FuegoCalc Profesional Pro Mensual";
 
     const response = await fetch("https://api.mercadopago.com/preapproval", {
       method: "POST",
@@ -60,7 +67,7 @@ export async function createMercadoPagoPreference(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        reason: `FuegoCalc — ${plan.name} (${plan.billingCycle})`,
+        reason: cleanReason,
         external_reference: externalReference,
         payer_email: input.payerEmail,
         auto_recurring: {
@@ -69,7 +76,7 @@ export async function createMercadoPagoPreference(
           transaction_amount: plan.priceARS,
           currency_id: "ARS",
         },
-        back_url: `${appUrl}/planes?status=authorized&plan=${plan.id}`,
+        back_url: `${cleanAppUrl}/planes?status=authorized&plan=${plan.id}`,
         status: "pending",
       }),
     });

@@ -43,11 +43,38 @@ function parseExternalReference(ref?: string): {
   payerEmail: string;
 } {
   if (!ref) return { userId: null, planId: null, payerEmail: "" };
+  if (ref.includes("__")) {
+    const [planId, rawUserId] = ref.split("__");
+    return {
+      planId: planId || null,
+      userId: rawUserId && rawUserId !== "anon" ? rawUserId : null,
+      payerEmail: "",
+    };
+  }
   const [userId, planId, payerEmail] = ref.split("|");
   return {
     userId: userId || null,
     planId: planId || null,
     payerEmail: payerEmail || "",
+  };
+}
+
+async function resolveFromPendingPayment(
+  admin: SupabaseClient,
+  mpPreferenceId: string
+): Promise<{ userId: string | null; payerEmail: string; planId: string | null }> {
+  const { data } = await admin
+    .from("fc_payments")
+    .select("user_id, payer_email, plan_id")
+    .eq("mp_preference_id", mpPreferenceId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  return {
+    userId: (data?.user_id as string) ?? null,
+    payerEmail: (data?.payer_email as string) ?? "",
+    planId: (data?.plan_id as string) ?? null,
   };
 }
 
@@ -122,12 +149,22 @@ export async function POST(request: Request) {
       };
 
       const parsed = parseExternalReference(preapproval.external_reference);
-      const payerEmail = parsed.payerEmail || preapproval.payer_email || "";
+      const pendingInfo = admin
+        ? await resolveFromPendingPayment(admin, preapproval.id)
+        : { userId: null, payerEmail: "", planId: null };
+
+      const payerEmail =
+        parsed.payerEmail || pendingInfo.payerEmail || preapproval.payer_email || "";
+      const rawPlanId = parsed.planId || pendingInfo.planId;
       const planId =
-        parsed.planId === "PRO_ANNUAL" ? "PRO_ANNUAL" : "PRO_MONTHLY";
+        rawPlanId === "PRO_ANNUAL" ? "PRO_ANNUAL" : "PRO_MONTHLY";
 
       if (admin) {
-        const userId = await resolveUserId(admin, parsed.userId, payerEmail);
+        const userId = await resolveUserId(
+          admin,
+          parsed.userId || pendingInfo.userId,
+          payerEmail
+        );
         if (userId) {
           if (preapproval.status === "authorized") {
             // Margen de 5 días adicionales mientras MP procesa la renovación siguiente
@@ -196,17 +233,26 @@ export async function POST(request: Request) {
 
       const mpStatus = authPayment.payment?.status;
       const parsed = parseExternalReference(authPayment.external_reference);
+      const pendingInfo = admin
+        ? await resolveFromPendingPayment(admin, authPayment.preapproval_id)
+        : { userId: null, payerEmail: "", planId: null };
+      const payerEmail = parsed.payerEmail || pendingInfo.payerEmail || "";
+      const rawPlanId = parsed.planId || pendingInfo.planId;
       const planId =
-        parsed.planId === "PRO_ANNUAL" ? "PRO_ANNUAL" : "PRO_MONTHLY";
+        rawPlanId === "PRO_ANNUAL" ? "PRO_ANNUAL" : "PRO_MONTHLY";
 
       if (admin && mpStatus === "approved") {
-        const userId = await resolveUserId(admin, parsed.userId, parsed.payerEmail);
+        const userId = await resolveUserId(
+          admin,
+          parsed.userId || pendingInfo.userId,
+          payerEmail
+        );
         const mpPayKey = `sub-${authPayment.payment?.id ?? authPayment.id}`;
 
         await admin.from("fc_payments").upsert(
           {
             user_id: userId,
-            payer_email: parsed.payerEmail,
+            payer_email: payerEmail,
             plan_id: planId,
             amount_ars: Math.round(authPayment.transaction_amount),
             mp_preference_id: authPayment.preapproval_id,
@@ -236,7 +282,7 @@ export async function POST(request: Request) {
           mpPaymentId: mpPayKey,
           mpPreapprovalId: authPayment.preapproval_id,
           planId,
-          payerEmail: parsed.payerEmail,
+          payerEmail,
           amountARS: authPayment.transaction_amount,
         });
       }
