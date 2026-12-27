@@ -16,10 +16,10 @@ import { usePlan } from "@/hooks/usePlan";
 import { cn } from "@/utils/formatters";
 
 const NAV_LINKS = [
-  { href: "/", label: "Inicio", icon: Flame },
-  { href: "/calculadora", label: "Calculadora", icon: Calculator },
-  { href: "/tablas", label: "Tablas Normativas", icon: BookOpen },
-  { href: "/planes", label: "Planes", icon: Crown },
+  { href: "/", label: "Inicio", mobileLabel: "Inicio", icon: Flame },
+  { href: "/calculadora", label: "Calculadora", mobileLabel: "Calculadora", icon: Calculator },
+  { href: "/tablas", label: "Tablas Normativas", mobileLabel: "Tablas", icon: BookOpen },
+  { href: "/planes", label: "Planes", mobileLabel: "Planes", icon: Crown },
 ];
 
 export function Navbar() {
@@ -125,7 +125,7 @@ export function Navbar() {
       </div>
 
       {/* Mobile nav */}
-      <div className="flex md:hidden items-center justify-around border-t border-slate-100 bg-slate-50 px-2 py-1.5">
+      <div className="grid grid-cols-4 md:hidden border-t border-slate-100 bg-slate-50 px-1 py-1">
         {NAV_LINKS.map((item) => {
           const active = pathname === item.href;
           return (
@@ -133,11 +133,11 @@ export function Navbar() {
               key={item.href}
               href={item.href}
               className={cn(
-                "rounded-md px-2.5 py-1 text-xs font-medium",
+                "flex min-h-[40px] items-center justify-center rounded-lg px-1.5 py-1 text-xs font-semibold transition-colors",
                 active ? "bg-orange-100 text-orange-700" : "text-slate-600"
               )}
             >
-              {item.label}
+              {item.mobileLabel}
             </Link>
           );
         })}

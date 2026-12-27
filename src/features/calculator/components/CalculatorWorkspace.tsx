@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowDown,
   Building2,
   Crown,
   FileSpreadsheet,
@@ -15,7 +16,7 @@ import {
 import { calculateSector } from "@/services/fireLoadEngine";
 import { PRESET_SECTORS, useFireProject } from "@/hooks/useFireProject";
 import { usePlan } from "@/hooks/usePlan";
-import { cn } from "@/utils/formatters";
+import { cn, formatNumber } from "@/utils/formatters";
 import { SectorForm } from "./SectorForm";
 import { MaterialsManager } from "./MaterialsManager";
 import { ReportMetadataForm } from "./ReportMetadataForm";
@@ -60,8 +61,14 @@ export function CalculatorWorkspace() {
     addSector();
   };
 
+  const scrollToResults = () => {
+    document
+      .getElementById("resultados-panel")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-7xl px-4 py-6 pb-24 lg:pb-8 sm:px-6 lg:px-8">
       {/* Encabezado + Presets rápidos */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between mb-6">
         <div>
@@ -183,16 +190,27 @@ export function CalculatorWorkspace() {
         {/* Columna Izquierda: Formulario por pasos */}
         <div className="lg:col-span-7 space-y-5">
           {/* Sub-tabs */}
-          <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-200/70 p-1">
+          <div className="grid grid-cols-3 gap-1.5 sm:gap-2 rounded-xl bg-slate-200/70 p-1">
             {(
               [
-                { id: "sector", label: "1. Sector y Edificio", icon: Building2 },
+                {
+                  id: "sector",
+                  shortLabel: "1. Sector",
+                  fullLabel: "1. Sector y Edificio",
+                  icon: Building2,
+                },
                 {
                   id: "materials",
-                  label: `2. Materiales (${activeSector.materials.length})`,
+                  shortLabel: `2. Mat. (${activeSector.materials.length})`,
+                  fullLabel: `2. Materiales (${activeSector.materials.length})`,
                   icon: Flame,
                 },
-                { id: "metadata", label: "3. Carátula e Informe", icon: FileSpreadsheet },
+                {
+                  id: "metadata",
+                  shortLabel: "3. Informe",
+                  fullLabel: "3. Carátula e Informe",
+                  icon: FileSpreadsheet,
+                },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -203,14 +221,15 @@ export function CalculatorWorkspace() {
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-all cursor-pointer",
+                    "flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3 py-2 text-xs font-bold transition-all cursor-pointer",
                     active
                       ? "bg-white text-slate-900 shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                   )}
                 >
-                  <Icon className={cn("h-4 w-4", active && "text-orange-600")} />
-                  <span className="truncate">{tab.label}</span>
+                  <Icon className={cn("h-4 w-4 shrink-0", active && "text-orange-600")} />
+                  <span className="sm:hidden">{tab.shortLabel}</span>
+                  <span className="hidden sm:inline truncate">{tab.fullLabel}</span>
                 </button>
               );
             })}
@@ -241,12 +260,57 @@ export function CalculatorWorkspace() {
         </div>
 
         {/* Columna Derecha: Resultados Normativos en Vivo */}
-        <div className="lg:col-span-5 lg:sticky lg:top-20">
+        <div id="resultados-panel" className="lg:col-span-5 lg:sticky lg:top-20 scroll-mt-20">
           <ResultsPanel
             project={project}
             activeResult={activeResult}
             allResults={allResults}
           />
+        </div>
+      </div>
+
+      {/* Barra flotante inferior en mobile y tablet para ver resultados en vivo sin scrollear */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-700/80 bg-slate-900/95 px-4 py-2.5 text-white shadow-2xl backdrop-blur lg:hidden">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                Carga Qf
+              </div>
+              <div className="text-sm font-extrabold leading-tight">
+                {formatNumber(activeResult.fireLoadKgM2, 2)}{" "}
+                <span className="text-[11px] font-normal text-slate-300">kg/m²</span>
+              </div>
+            </div>
+            <div className="h-7 w-px bg-slate-700" />
+            <div>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                Resistencia
+              </div>
+              <div
+                className={cn(
+                  "text-sm font-extrabold leading-tight",
+                  activeResult.fireResistance === "NP" || !activeResult.isRiskPermittedInActivity
+                    ? "text-rose-400"
+                    : "text-orange-400"
+                )}
+              >
+                {activeResult.fireResistance}{" "}
+                <span className="text-[11px] font-semibold text-slate-300">
+                  · R{activeResult.dominantRisk}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={scrollToResults}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-orange-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-orange-500 active:scale-[0.98] transition-all cursor-pointer"
+          >
+            Ver resultado
+            <ArrowDown className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
     </div>
