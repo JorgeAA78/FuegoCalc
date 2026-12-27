@@ -26,7 +26,7 @@ import { CloudProjectsBar } from "./CloudProjectsBar";
 type ActiveTab = "sector" | "materials" | "metadata";
 
 export function CalculatorWorkspace() {
-  const { isPro, plan } = usePlan();
+  const { isPro, plan, hasActiveSubscription } = usePlan();
   const {
     project,
     activeSector,
@@ -45,6 +45,11 @@ export function CalculatorWorkspace() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("sector");
   const [sectorLimitMsg, setSectorLimitMsg] = useState(false);
 
+  const canUseMultiSector = isPro || Boolean(project.isProUnlocked);
+  const maxSectorsAllowed = canUseMultiSector
+    ? Math.max(plan.limits.maxSectorsPerProject, 50)
+    : plan.limits.maxSectorsPerProject;
+
   const allResults = useMemo(
     () => project.sectors.map((sec) => calculateSector(sec)),
     [project.sectors]
@@ -53,12 +58,27 @@ export function CalculatorWorkspace() {
   const activeResult = allResults[activeSectorIndex] ?? allResults[0];
 
   const handleAddSectorClick = () => {
-    if (project.sectors.length >= plan.limits.maxSectorsPerProject) {
+    if (project.sectors.length >= maxSectorsAllowed) {
       setSectorLimitMsg(true);
       return;
     }
     setSectorLimitMsg(false);
     addSector();
+  };
+
+  const handleProjectUnlocked = (patch: {
+    id: string;
+    isProUnlocked: boolean;
+    unlockedBusinessName?: string;
+    unlockedCuit?: string;
+  }) => {
+    replaceProject({
+      ...project,
+      id: patch.id,
+      isProUnlocked: patch.isProUnlocked,
+      unlockedBusinessName: patch.unlockedBusinessName,
+      unlockedCuit: patch.unlockedCuit,
+    });
   };
 
   const scrollToResults = () => {
@@ -112,7 +132,11 @@ export function CalculatorWorkspace() {
       </div>
 
       {/* Barra de guardado en Supabase */}
-      <CloudProjectsBar project={project} onLoadProject={replaceProject} />
+      <CloudProjectsBar
+        project={project}
+        onLoadProject={replaceProject}
+        onNewProject={resetProject}
+      />
 
       {/* Barra Multi-Sector (Free = 1 sector, Pro = ilimitados) */}
       <div className="mb-5 rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
@@ -159,17 +183,17 @@ export function CalculatorWorkspace() {
             onClick={handleAddSectorClick}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg border border-dashed px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
-              isPro
+              canUseMultiSector
                 ? "border-slate-300 text-slate-700 hover:border-orange-400 hover:bg-orange-50 hover:text-orange-700"
                 : "border-amber-300 bg-amber-50/70 text-amber-800 hover:bg-amber-100"
             )}
           >
-            {isPro ? <Plus className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
-            Agregar Sector {!isPro && "(Pro)"}
+            {canUseMultiSector ? <Plus className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+            Agregar Sector {!canUseMultiSector && "(Pro)"}
           </button>
         </div>
 
-        {sectorLimitMsg && !isPro && (
+        {sectorLimitMsg && !canUseMultiSector && (
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
             <span className="flex items-center gap-1.5">
               <Crown className="h-4 w-4 text-amber-600 shrink-0" />
@@ -253,6 +277,7 @@ export function CalculatorWorkspace() {
             <ReportMetadataForm
               establishment={project.establishment}
               professional={project.professional}
+              isUnlockedByCredit={Boolean(project.isProUnlocked) && !hasActiveSubscription}
               onChangeEstablishment={updateEstablishment}
               onChangeProfessional={updateProfessional}
             />
@@ -265,6 +290,7 @@ export function CalculatorWorkspace() {
             project={project}
             activeResult={activeResult}
             allResults={allResults}
+            onProjectUnlocked={handleProjectUnlocked}
           />
         </div>
       </div>

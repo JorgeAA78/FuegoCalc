@@ -1,12 +1,13 @@
 "use client";
 
-import { Building2, UserCheck, Crown } from "lucide-react";
+import { Building2, UserCheck, Crown, Lock } from "lucide-react";
 import type { ProjectData } from "@/types/normativa";
 import { usePlan } from "@/hooks/usePlan";
 
 interface ReportMetadataFormProps {
   establishment: ProjectData["establishment"];
   professional: ProjectData["professional"];
+  isUnlockedByCredit?: boolean;
   onChangeEstablishment: (patch: Partial<ProjectData["establishment"]>) => void;
   onChangeProfessional: (patch: Partial<ProjectData["professional"]>) => void;
 }
@@ -14,10 +15,12 @@ interface ReportMetadataFormProps {
 export function ReportMetadataForm({
   establishment,
   professional,
+  isUnlockedByCredit = false,
   onChangeEstablishment,
   onChangeProfessional,
 }: ReportMetadataFormProps) {
-  const { isPro } = usePlan();
+  const { isPro, hasActiveSubscription } = usePlan();
+  const lockIdentity = isUnlockedByCredit && !hasActiveSubscription;
 
   return (
     <div className="space-y-6">
@@ -26,6 +29,17 @@ export function ReportMetadataForm({
           <Building2 className="h-4 w-4 text-orange-600" />
           Datos del Establecimiento (Carátula del Estudio)
         </h3>
+        {lockIdentity && (
+          <div className="mb-4 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+            <Lock className="h-4 w-4 shrink-0 mt-0.5 text-emerald-700" />
+            <span>
+              Este estudio fue desbloqueado con <strong>1 crédito (Pack 1 Informe)</strong>. Podés
+              re-descargar el PDF y Word editable y ajustar materiales o cálculos sin costo extra;
+              la Razón Social y el CUIT quedan fijados a este establecimiento. Para otro cliente,
+              creá un <strong>Nuevo estudio</strong>.
+            </span>
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -33,10 +47,11 @@ export function ReportMetadataForm({
             </label>
             <input
               type="text"
+              disabled={lockIdentity}
               value={establishment.businessName}
               onChange={(e) => onChangeEstablishment({ businessName: e.target.value })}
               placeholder="Ej: Industrias Metalúrgicas S.A."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-600"
             />
           </div>
           <div>
@@ -45,10 +60,11 @@ export function ReportMetadataForm({
             </label>
             <input
               type="text"
+              disabled={lockIdentity}
               value={establishment.cuit}
               onChange={(e) => onChangeEstablishment({ cuit: e.target.value })}
               placeholder="30-XXXXXXXX-X"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-600"
             />
           </div>
           <div className="sm:col-span-2">

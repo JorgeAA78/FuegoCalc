@@ -26,32 +26,132 @@ interface ResultsPanelProps {
   project: ProjectData;
   activeResult: SectorCalculationResult;
   allResults: SectorCalculationResult[];
+  onProjectUnlocked: (patch: {
+    id: string;
+    isProUnlocked: boolean;
+    unlockedBusinessName?: string;
+    unlockedCuit?: string;
+  }) => void;
 }
 
 export function ResultsPanel({
   project,
   activeResult,
   allResults,
+  onProjectUnlocked,
 }: ResultsPanelProps) {
-  const { isPro } = usePlan();
-  const [exportingWord, setExportingWord] = useState(false);
+  const {
+    user,
+    isPro,
+    hasActiveSubscription,
+    subscription,
+    isDemoModeAllowed,
+    refreshSubscription,
+  } = usePlan();
+  const [exporting, setExporting] = useState<"pdf" | "word" | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [showLeadBox, setShowLeadBox] = useState(false);
   const [leadName, setLeadName] = useState("");
   const [leadEmail, setLeadEmail] = useState("");
   const [leadPhone, setLeadPhone] = useState("");
   const [leadStatus, setLeadStatus] = useState<string | null>(null);
 
-  const handleExportPdf = () => {
-    generatePdfReport({ project, results: allResults, isPro });
+  const isLocalDemoPro =
+    isDemoModeAllowed &&
+    isPro &&
+    !hasActiveSubscription &&
+    subscription.reportCredits === 0;
+
+  const canExportProForThisProject =
+    hasActiveSubscription ||
+    Boolean(project.isProUnlocked) ||
+    subscription.reportCredits > 0 ||
+    isLocalDemoPro;
+
+  const willConsumeCredit =
+    !hasActiveSubscription &&
+    !project.isProUnlocked &&
+    !isLocalDemoPro &&
+    subscription.reportCredits > 0;
+
+  const authorizeProExport = async (): Promise<boolean> => {
+    setExportError(null);
+    if (isLocalDemoPro) return true;
+    if (hasActiveSubscription || project.isProUnlocked) return true;
+
+    if (!user) {
+      setExportError("Iniciá sesión para utilizar tu crédito de estudio.");
+      return false;
+    }
+
+    const res = await fetch("/api/credits/consume", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        project: {
+          id: project.id,
+          name: project.name,
+          establishment: project.establishment,
+          sectors: project.sectors,
+        },
+      }),
+    });
+
+    const data = (await res.json()) as {
+      allowed?: boolean;
+      projectId?: string;
+      unlockedBusinessName?: string;
+      unlockedCuit?: string;
+      error?: string;
+    };
+
+    if (!res.ok || !data.allowed) {
+      setExportError(
+        data.error ||
+          "No tenés créditos disponibles para desbloquear este estudio."
+      );
+      await refreshSubscription();
+      return false;
+    }
+
+    if (data.projectId) {
+      onProjectUnlocked({
+        id: data.projectId,
+        isProUnlocked: true,
+        unlockedBusinessName: data.unlockedBusinessName,
+        unlockedCuit: data.unlockedCuit,
+      });
+    }
+    await refreshSubscription();
+    return true;
+  };
+
+  const handleExportPdf = async () => {
+    setExportError(null);
+    if (!canExportProForThisProject) {
+      generatePdfReport({ project, results: allResults, isPro: false });
+      return;
+    }
+
+    setExporting("pdf");
+    try {
+      const ok = await authorizeProExport();
+      if (!ok) return;
+      generatePdfReport({ project, results: allResults, isPro: true });
+    } finally {
+      setExporting(null);
+    }
   };
 
   const handleExportWord = async () => {
-    if (!isPro) return;
-    setExportingWord(true);
+    if (!canExportProForThisProject) return;
+    setExporting("word");
     try {
+      const ok = await authorizeProExport();
+      if (!ok) return;
       await generateWordReport(project, allResults);
     } finally {
-      setExportingWord(false);
+      setExporting(null);
     }
   };
 
@@ -199,26 +299,37 @@ export function ResultsPanel({
           </span>
         </div>
 
-        {/* Botones de Exportación (Freemium vs Pro) */}
+        {/* Botones de Exportación (Freemium vs Pro / Crédito por estudio) */}
         <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             type="button"
+            disabled={exporting !== null}
             onClick={handleExportPdf}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-orange-500 transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-orange-500 transition-colors cursor-pointer disabled:opacity-60"
           >
-            <FileDown className="h-4 w-4" />
-            {isPro ? "Descargar PDF Marca Blanca" : "Descargar PDF (Gratuito)"}
+            <FileDown className="h-4 w-4 shrink-0" />
+            {exporting === "pdf"
+              ? "Generando PDF..."
+              : willConsumeCredit
+              ? "PDF Marca Blanca (usa 1 crédito)"
+              : canExportProForThisProject
+              ? "Descargar PDF Marca Blanca"
+              : "Descargar PDF (Gratuito)"}
           </button>
 
-          {isPro ? (
+          {canExportProForThisProject ? (
             <button
               type="button"
               onClick={handleExportWord}
-              disabled={exportingWord}
+              disabled={exporting !== null}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-60"
             >
-              <FileText className="h-4 w-4 text-blue-600" />
-              {exportingWord ? "Generando .docx..." : "Descargar Word (.docx)"}
+              <FileText className="h-4 w-4 text-blue-600 shrink-0" />
+              {exporting === "word"
+                ? "Generando .docx..."
+                : willConsumeCredit
+                ? "Word .docx (usa 1 crédito)"
+                : "Descargar Word (.docx)"}
             </button>
           ) : (
             <Link
@@ -230,6 +341,15 @@ export function ResultsPanel({
             </Link>
           )}
         </div>
+
+        {exportError && (
+          <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2">
+            <span>{exportError}</span>
+            <Link href="/planes" className="shrink-0 font-bold underline text-white">
+              Ver Planes
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Alertas Normativas */}

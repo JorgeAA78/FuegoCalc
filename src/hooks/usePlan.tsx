@@ -17,6 +17,7 @@ interface PlanContextValue {
   planId: PlanId;
   plan: PlanDefinition;
   subscription: SubscriptionState;
+  hasActiveSubscription: boolean;
   isPro: boolean;
   isDemoModeAllowed: boolean;
   setPlanId: (id: PlanId) => void;
@@ -143,10 +144,11 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
 
   // En producción solo vale la suscripción/créditos reales en Supabase.
   // En desarrollo local se permite el override de prueba.
-  const hasRealPro =
-    subscription.plan !== "FREE" || subscription.reportCredits > 0;
+  const hasActiveSubscription =
+    subscription.plan === "PRO_MONTHLY" || subscription.plan === "PRO_ANNUAL";
+  const hasRealPro = hasActiveSubscription || subscription.reportCredits > 0;
   const effectivePlanId: PlanId = hasRealPro
-    ? subscription.plan !== "FREE"
+    ? hasActiveSubscription
       ? subscription.plan
       : "SINGLE_REPORT"
     : IS_DEV
@@ -164,6 +166,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
         planId: effectivePlanId,
         plan,
         subscription,
+        hasActiveSubscription,
         isPro,
         isDemoModeAllowed: IS_DEV,
         setPlanId,

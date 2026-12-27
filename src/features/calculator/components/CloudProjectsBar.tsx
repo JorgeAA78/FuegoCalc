@@ -2,7 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Cloud, FolderOpen, Save, Trash2, CheckCircle2 } from "lucide-react";
+import {
+  Cloud,
+  Crown,
+  FilePlus2,
+  FolderOpen,
+  Save,
+  Trash2,
+  CheckCircle2,
+  Ticket,
+} from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { usePlan } from "@/hooks/usePlan";
 import type { ProjectData, SectorInput } from "@/types/normativa";
@@ -19,19 +28,24 @@ interface SavedCloudProject {
   art_name: string;
   study_date: string;
   sectors: SectorInput[];
+  is_pro_unlocked: boolean;
+  unlocked_business_name: string | null;
+  unlocked_cuit: string | null;
   updated_at: string;
 }
 
 interface CloudProjectsBarProps {
   project: ProjectData;
   onLoadProject: (loaded: ProjectData) => void;
+  onNewProject: () => void;
 }
 
 export function CloudProjectsBar({
   project,
   onLoadProject,
+  onNewProject,
 }: CloudProjectsBarProps) {
-  const { user } = usePlan();
+  const { user, subscription, hasActiveSubscription } = usePlan();
   const [cloudProjects, setCloudProjects] = useState<SavedCloudProject[]>([]);
   const [showList, setShowList] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -43,7 +57,7 @@ export function CloudProjectsBar({
     const { data, error } = await supabase
       .from("fc_projects")
       .select(
-        "id, name, business_name, cuit, address, city, province, activity_description, art_name, study_date, sectors, updated_at"
+        "id, name, business_name, cuit, address, city, province, activity_description, art_name, study_date, sectors, is_pro_unlocked, unlocked_business_name, unlocked_cuit, updated_at"
       )
       .eq("user_id", user.id)
       .order("updated_at", { ascending: false })
@@ -101,7 +115,6 @@ export function CloudProjectsBar({
         savedId = data.id as string;
       }
 
-      // Actualizar también perfil profesional en fc_profiles
       await supabase
         .from("fc_profiles")
         .update({
@@ -129,6 +142,9 @@ export function CloudProjectsBar({
       id: row.id,
       name: row.name,
       updatedAt: row.updated_at,
+      isProUnlocked: Boolean(row.is_pro_unlocked),
+      unlockedBusinessName: row.unlocked_business_name ?? undefined,
+      unlockedCuit: row.unlocked_cuit ?? undefined,
       establishment: {
         businessName: row.business_name,
         cuit: row.cuit,
@@ -140,7 +156,10 @@ export function CloudProjectsBar({
         studyDate: row.study_date,
       },
       professional: project.professional,
-      sectors: Array.isArray(row.sectors) && row.sectors.length > 0 ? row.sectors : project.sectors,
+      sectors:
+        Array.isArray(row.sectors) && row.sectors.length > 0
+          ? row.sectors
+          : project.sectors,
     });
     setShowList(false);
   };
@@ -156,7 +175,7 @@ export function CloudProjectsBar({
     return (
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-600 shadow-xs">
         <span className="flex items-center gap-2">
-          <Cloud className="h-4 w-4 text-slate-400" />
+          <Cloud className="h-4 w-4 text-slate-400 shrink-0" />
           Tus cambios se guardan localmente en este navegador.{" "}
           <strong className="text-slate-800">Iniciá sesión</strong> para guardar estudios en tu cuenta en la nube.
         </span>
@@ -173,11 +192,31 @@ export function CloudProjectsBar({
   return (
     <div className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-xs space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs text-slate-700">
-          <Cloud className="h-4 w-4 text-emerald-600" />
+        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+          <Cloud className="h-4 w-4 text-emerald-600 shrink-0" />
           <span>
             Conectado como <strong>{user.email}</strong>
           </span>
+
+          {hasActiveSubscription ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+              <Crown className="h-3 w-3 text-amber-600" />
+              Suscripción Pro activa
+            </span>
+          ) : subscription.reportCredits > 0 ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 border border-orange-200 px-2.5 py-0.5 text-[11px] font-bold text-orange-800">
+              <Ticket className="h-3 w-3 text-orange-600" />
+              {subscription.reportCredits} crédito(s) de estudio disponibles
+            </span>
+          ) : null}
+
+          {project.isProUnlocked && !hasActiveSubscription && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+              <CheckCircle2 className="h-3 w-3" />
+              Estudio Pro desbloqueado
+            </span>
+          )}
+
           {savedToast && (
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
               <CheckCircle2 className="h-3 w-3" />
@@ -186,7 +225,15 @@ export function CloudProjectsBar({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onNewProject}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+          >
+            <FilePlus2 className="h-3.5 w-3.5" />
+            Nuevo estudio
+          </button>
           <button
             type="button"
             onClick={() => setShowList((v) => !v)}
@@ -225,7 +272,14 @@ export function CloudProjectsBar({
                     onClick={() => handleOpen(row)}
                     className="text-left hover:text-orange-600 cursor-pointer min-w-0"
                   >
-                    <div className="font-bold text-slate-900 truncate">{row.name}</div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-900 truncate">{row.name}</span>
+                      {row.is_pro_unlocked && (
+                        <span className="shrink-0 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                          Pro Desbloqueado
+                        </span>
+                      )}
+                    </div>
                     <div className="text-[11px] text-slate-500">
                       {Array.isArray(row.sectors) ? row.sectors.length : 0} sector(es) · Actualizado{" "}
                       {new Date(row.updated_at).toLocaleDateString("es-AR")}

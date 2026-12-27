@@ -133,6 +133,9 @@ export interface ProjectData {
   id: string;
   name: string;
   updatedAt: string;
+  isProUnlocked?: boolean;
+  unlockedBusinessName?: string;
+  unlockedCuit?: string;
   establishment: EstablishmentInfo;
   professional: ProfessionalProfile;
   sectors: SectorInput[];
