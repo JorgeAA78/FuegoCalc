@@ -17,11 +17,11 @@ const SITE_URL = "https://fuegocalc.com.ar";
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "FuegoCalc — Calculadora de Carga de Fuego (Decreto 351/79 Cap. 18)",
+    default: "FuegoCalc — Calculadora de Carga de Fuego (Decreto 351/79)",
     template: "%s | FuegoCalc",
   },
   description:
-    "Sistema gratuito y profesional para el cálculo de Carga de Fuego, Resistencia al Fuego (F), Medios de Escape, Potencial Extintor y Condiciones S/C/E según Anexo VII Capítulo 18 del Decreto Nº 351/79 (Ley 19.587 Argentina).",
+    "Calculá gratis Carga de Fuego (Qf), Resistencia F, Medios de Escape, Potencial Extintor y Condiciones S/C/E según Decreto 351/79 Cap. 18 (Argentina).",
   keywords: [
     "carga de fuego",
     "calculadora carga de fuego",

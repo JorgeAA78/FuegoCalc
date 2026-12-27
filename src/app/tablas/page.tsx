@@ -15,9 +15,9 @@ import { PROTECTION_TABLE } from "@/shared/data/protectionConditions";
 import { Calculator } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Tablas Normativas Decreto 351/79 Anexo VII Cap. 18 | FuegoCalc",
+  title: "Tablas Oficiales Decreto 351/79 Anexo VII Cap. 18",
   description:
-    "Consultá todas las tablas oficiales del Capítulo 18 del Decreto 351/79: Cuadros 2.2.1 y 2.2.2 de Resistencia al Fuego, Factor de Ocupación X, Potencial Extintor y Cuadro de Protección S/C/E.",
+    "Consultá gratis los Cuadros 2.2.1 y 2.2.2 de Resistencia al Fuego, Factor de Ocupación X, Potencial Extintor y Cuadro de Protección S/C/E (Dec. 351/79).",
 };
 
 const BANDS: FireLoadBand[] = ["0_15", "16_30", "31_60", "61_100", "OVER_100"];
