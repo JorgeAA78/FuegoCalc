@@ -41,12 +41,28 @@ export default function IngresarPage() {
           password,
           options: {
             data: { full_name: fullName.trim() },
-            emailRedirectTo: `${window.location.origin}/auth/callback`,
+            emailRedirectTo: `${(
+              process.env.NEXT_PUBLIC_APP_URL || window.location.origin
+            ).replace(/\/+$/, "")}/auth/callback`,
           },
         });
 
         if (error) {
           setFeedback({ type: "error", text: error.message });
+          return;
+        }
+
+        // Supabase devuelve identities vacío si el email ya estaba registrado
+        if (
+          data.user &&
+          Array.isArray(data.user.identities) &&
+          data.user.identities.length === 0
+        ) {
+          setMode("login");
+          setFeedback({
+            type: "error",
+            text: "Este correo ya está registrado. Ingresá desde la pestaña 'Iniciar sesión' con tu contraseña.",
+          });
           return;
         }
 
@@ -56,7 +72,7 @@ export default function IngresarPage() {
         } else {
           setFeedback({
             type: "success",
-            text: "Cuenta creada. Revisá tu casilla de correo para confirmar tu email e iniciar sesión.",
+            text: "Cuenta creada. Revisá tu casilla de correo (y Spam) para confirmar tu email e iniciar sesión.",
           });
         }
       } else {
@@ -185,6 +201,7 @@ export default function IngresarPage() {
             <input
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="profesional@estudiohys.com.ar"
@@ -200,6 +217,7 @@ export default function IngresarPage() {
               type="password"
               required
               minLength={6}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Mínimo 6 caracteres"
