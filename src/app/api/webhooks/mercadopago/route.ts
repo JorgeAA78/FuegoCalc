@@ -4,10 +4,13 @@ import { dispatchN8nEvent } from "@/services/n8n";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-function verifyMercadoPagoSignature(request: Request, dataId: string): boolean {
+function verifyMercadoPagoSignature(request: Request, fallbackId: string): boolean {
   const secret = process.env.MERCADO_PAGO_WEBHOOK_SECRET;
+  const isProd = process.env.NODE_ENV === "production";
+
+  // Fail-closed en producción: nunca aceptar webhooks sin clave secreta configurada
   if (!secret || secret.includes("reemplazar")) {
-    return true;
+    return !isProd;
   }
 
   const xSignature = request.headers.get("x-signature");
@@ -25,14 +28,18 @@ function verifyMercadoPagoSignature(request: Request, dataId: string): boolean {
   const v1 = parts.v1;
   if (!ts || !v1) return false;
 
-  const manifest = `id:${dataId};request-id:${xRequestId};ts:${ts};`;
+  const url = new URL(request.url);
+  const queryDataId = url.searchParams.get("data.id") || url.searchParams.get("id");
+  const rawId = (queryDataId || fallbackId).toLowerCase();
+
+  const manifest = `id:${rawId};request-id:${xRequestId};ts:${ts};`;
   const expected = crypto
     .createHmac("sha256", secret)
     .update(manifest)
     .digest("hex");
 
-  const expectedBuf = Buffer.from(expected);
-  const v1Buf = Buffer.from(v1);
+  const expectedBuf = Buffer.from(expected, "utf8");
+  const v1Buf = Buffer.from(v1, "utf8");
   if (expectedBuf.length !== v1Buf.length) return false;
   return crypto.timingSafeEqual(expectedBuf, v1Buf);
 }
@@ -93,6 +100,8 @@ async function resolveUserId(
   return (profile?.user_id as string) ?? null;
 }
 
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
+
 /**
  * Webhook unificado de Mercado Pago:
  * - type = "payment" -> Pago único (Checkout Pro)
@@ -112,37 +121,41 @@ export async function POST(request: Request) {
     const accessToken = process.env.MERCADO_PAGO_ACCESS_TOKEN;
 
     if (!eventType || !resourceId) {
-      return NextResponse.json({ received: true });
+      return NextResponse.json({ received: true }, { headers: NO_STORE_HEADERS });
     }
 
     if (!verifyMercadoPagoSignature(request, resourceId)) {
-      return NextResponse.json({ error: "Firma de webhook inválida" }, { status: 401 });
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401, headers: NO_STORE_HEADERS }
+      );
     }
 
     if (!accessToken || accessToken.includes("xxxxxxxx")) {
-      return NextResponse.json({ received: true, mode: "unconfigured" });
+      return NextResponse.json(
+        { received: true },
+        { headers: NO_STORE_HEADERS }
+      );
     }
 
     const admin = getSupabaseAdminClient();
 
-    // =========================================================================
-    // A) SUSCRIPCIÓN RECURRENTE (PREAPPROVAL: alta, pausa o cancelación)
-    // =========================================================================
+    // A) SUSCRIPCIÓN RECURRENTE (PREAPPROVAL)
     if (eventType === "subscription_preapproval") {
       const mpRes = await fetch(
-        `https://api.mercadopago.com/preapproval/${resourceId}`,
+        `https://api.mercadopago.com/preapproval/${encodeURIComponent(resourceId)}`,
         { headers: { Authorization: `Bearer ${accessToken}` } }
       );
       if (!mpRes.ok) {
         return NextResponse.json(
-          { error: "No se pudo consultar suscripción en MP" },
-          { status: 502 }
+          { error: "Upstream error" },
+          { status: 502, headers: NO_STORE_HEADERS }
         );
       }
 
       const preapproval = (await mpRes.json()) as {
         id: string;
-        status: string; // pending | authorized | paused | cancelled
+        status: string;
         external_reference?: string;
         payer_email?: string;
         auto_recurring?: { transaction_amount?: number };
@@ -156,8 +169,7 @@ export async function POST(request: Request) {
       const payerEmail =
         parsed.payerEmail || pendingInfo.payerEmail || preapproval.payer_email || "";
       const rawPlanId = parsed.planId || pendingInfo.planId;
-      const planId =
-        rawPlanId === "PRO_ANNUAL" ? "PRO_ANNUAL" : "PRO_MONTHLY";
+      const planId = rawPlanId === "PRO_ANNUAL" ? "PRO_ANNUAL" : "PRO_MONTHLY";
 
       if (admin) {
         const userId = await resolveUserId(
@@ -167,7 +179,6 @@ export async function POST(request: Request) {
         );
         if (userId) {
           if (preapproval.status === "authorized") {
-            // Margen de 5 días adicionales mientras MP procesa la renovación siguiente
             const days = planId === "PRO_ANNUAL" ? 370 : 35;
             const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
             await admin.from("fc_subscriptions").upsert(
@@ -205,21 +216,19 @@ export async function POST(request: Request) {
         });
       }
 
-      return NextResponse.json({ received: true, status: preapproval.status });
+      return NextResponse.json({ received: true }, { headers: NO_STORE_HEADERS });
     }
 
-    // =========================================================================
-    // B) COBRO RECURRENTE DE SUSCRIPCIÓN (RENOVACIÓN MENSUAL / ANUAL)
-    // =========================================================================
+    // B) COBRO RECURRENTE DE SUSCRIPCIÓN (RENOVACIÓN)
     if (eventType === "subscription_authorized_payment") {
       const mpRes = await fetch(
-        `https://api.mercadopago.com/authorized_payments/${resourceId}`,
+        `https://api.mercadopago.com/authorized_payments/${encodeURIComponent(resourceId)}`,
         { headers: { Authorization: `Bearer ${accessToken}` } }
       );
       if (!mpRes.ok) {
         return NextResponse.json(
-          { error: "No se pudo consultar cobro recurrente en MP" },
-          { status: 502 }
+          { error: "Upstream error" },
+          { status: 502, headers: NO_STORE_HEADERS }
         );
       }
 
@@ -238,8 +247,7 @@ export async function POST(request: Request) {
         : { userId: null, payerEmail: "", planId: null };
       const payerEmail = parsed.payerEmail || pendingInfo.payerEmail || "";
       const rawPlanId = parsed.planId || pendingInfo.planId;
-      const planId =
-        rawPlanId === "PRO_ANNUAL" ? "PRO_ANNUAL" : "PRO_MONTHLY";
+      const planId = rawPlanId === "PRO_ANNUAL" ? "PRO_ANNUAL" : "PRO_MONTHLY";
 
       if (admin && mpStatus === "approved") {
         const userId = await resolveUserId(
@@ -258,7 +266,11 @@ export async function POST(request: Request) {
             mp_preference_id: authPayment.preapproval_id,
             mp_payment_id: mpPayKey,
             status: "APPROVED",
-            raw_webhook: authPayment,
+            raw_webhook: {
+              id: authPayment.id,
+              preapproval_id: authPayment.preapproval_id,
+              status: mpStatus,
+            },
           },
           { onConflict: "mp_payment_id" }
         );
@@ -287,22 +299,20 @@ export async function POST(request: Request) {
         });
       }
 
-      return NextResponse.json({ received: true, status: mpStatus ?? "unknown" });
+      return NextResponse.json({ received: true }, { headers: NO_STORE_HEADERS });
     }
 
-    // =========================================================================
-    // C) PAGO ÚNICO (CHECKOUT PRO -> PACK 1 INFORME)
-    // =========================================================================
+    // C) PAGO ÚNICO (CHECKOUT PRO)
     if (eventType === "payment") {
       const mpRes = await fetch(
-        `https://api.mercadopago.com/v1/payments/${resourceId}`,
+        `https://api.mercadopago.com/v1/payments/${encodeURIComponent(resourceId)}`,
         { headers: { Authorization: `Bearer ${accessToken}` } }
       );
 
       if (!mpRes.ok) {
         return NextResponse.json(
-          { error: "No se pudo consultar pago en MP" },
-          { status: 502 }
+          { error: "Upstream error" },
+          { status: 502, headers: NO_STORE_HEADERS }
         );
       }
 
@@ -310,6 +320,8 @@ export async function POST(request: Request) {
         id: number;
         status: string;
         transaction_amount: number;
+        payment_method_id?: string;
+        date_approved?: string;
         payer?: { email?: string };
         metadata?: { plan_id?: string; payer_email?: string; user_id?: string | null };
       };
@@ -345,7 +357,12 @@ export async function POST(request: Request) {
             amount_ars: Math.round(payment.transaction_amount),
             mp_payment_id: String(payment.id),
             status: mappedStatus,
-            raw_webhook: payment,
+            raw_webhook: {
+              id: payment.id,
+              status: payment.status,
+              payment_method_id: payment.payment_method_id ?? null,
+              date_approved: payment.date_approved ?? null,
+            },
           },
           { onConflict: "mp_payment_id" }
         );
@@ -387,11 +404,14 @@ export async function POST(request: Request) {
         });
       }
 
-      return NextResponse.json({ received: true, status: mappedStatus });
+      return NextResponse.json({ received: true }, { headers: NO_STORE_HEADERS });
     }
 
-    return NextResponse.json({ received: true });
+    return NextResponse.json({ received: true }, { headers: NO_STORE_HEADERS });
   } catch {
-    return NextResponse.json({ error: "Error procesando webhook" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Error procesando webhook" },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }

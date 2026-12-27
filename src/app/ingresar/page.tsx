@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Flame, LogIn, UserPlus, CheckCircle2, AlertCircle } from "lucide-react";
@@ -13,12 +13,19 @@ export default function IngresarPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  // Input no controlado para que la contraseña nunca quede en estado React ni en atributos DOM
+  const passwordRef = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  const clearPasswordField = () => {
+    if (passwordRef.current) {
+      passwordRef.current.value = "";
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -26,7 +33,16 @@ export default function IngresarPage() {
     if (!supabase) {
       setFeedback({
         type: "error",
-        text: "Supabase no está configurado en las variables de entorno.",
+        text: "El servicio de autenticación no está disponible en este momento.",
+      });
+      return;
+    }
+
+    const passwordValue = passwordRef.current?.value ?? "";
+    if (passwordValue.length < 6) {
+      setFeedback({
+        type: "error",
+        text: "La contraseña debe tener al menos 6 caracteres.",
       });
       return;
     }
@@ -38,7 +54,7 @@ export default function IngresarPage() {
       if (mode === "register") {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
-          password,
+          password: passwordValue,
           options: {
             data: { full_name: fullName.trim() },
             emailRedirectTo: `${(
@@ -46,6 +62,8 @@ export default function IngresarPage() {
             ).replace(/\/+$/, "")}/auth/callback`,
           },
         });
+
+        clearPasswordField();
 
         if (error) {
           setFeedback({ type: "error", text: error.message });
@@ -78,8 +96,10 @@ export default function IngresarPage() {
       } else {
         const { error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
-          password,
+          password: passwordValue,
         });
+
+        clearPasswordField();
 
         if (error) {
           setFeedback({
@@ -87,7 +107,7 @@ export default function IngresarPage() {
             text:
               error.message === "Invalid login credentials"
                 ? "Email o contraseña incorrectos."
-                : error.message,
+                : "No se pudo iniciar sesión. Verificá tus datos e intentá nuevamente.",
           });
           return;
         }
@@ -152,6 +172,7 @@ export default function IngresarPage() {
             onClick={() => {
               setMode("login");
               setFeedback(null);
+              clearPasswordField();
             }}
             className={`rounded-lg py-2 text-xs font-bold transition-all cursor-pointer ${
               mode === "login"
@@ -166,6 +187,7 @@ export default function IngresarPage() {
             onClick={() => {
               setMode("register");
               setFeedback(null);
+              clearPasswordField();
             }}
             className={`rounded-lg py-2 text-xs font-bold transition-all cursor-pointer ${
               mode === "register"
@@ -180,12 +202,19 @@ export default function IngresarPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           {mode === "register" && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label
+                htmlFor="auth-fullname"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
                 Nombre y Apellido
               </label>
               <input
+                id="auth-fullname"
+                name="name"
                 type="text"
                 required
+                maxLength={120}
+                autoComplete="name"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Ej: Lic. Juan Pérez"
@@ -195,12 +224,18 @@ export default function IngresarPage() {
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="auth-email"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
               Correo electrónico
             </label>
             <input
+              id="auth-email"
+              name="email"
               type="email"
               required
+              maxLength={160}
               autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -210,16 +245,21 @@ export default function IngresarPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor="auth-password"
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
               Contraseña
             </label>
             <input
+              id="auth-password"
+              name="password"
+              ref={passwordRef}
               type="password"
               required
               minLength={6}
+              maxLength={128}
               autoComplete={mode === "login" ? "current-password" : "new-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
               placeholder="Mínimo 6 caracteres"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-orange-500 focus:outline-none"
             />

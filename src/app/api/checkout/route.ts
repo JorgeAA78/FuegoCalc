@@ -7,8 +7,10 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const checkoutSchema = z.object({
   planId: z.enum(["SINGLE_REPORT", "PRO_MONTHLY", "PRO_ANNUAL"]),
-  payerEmail: z.string().email("Ingresá un correo electrónico válido"),
+  payerEmail: z.string().trim().email("Ingresá un correo electrónico válido").max(160),
 });
+
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request) {
   try {
@@ -17,12 +19,11 @@ export async function POST(request: Request) {
 
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Datos de checkout inválidos", details: parsed.error.flatten() },
-        { status: 400 }
+        { error: "Ingresá un correo electrónico válido y un plan permitido." },
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
-    // Obtener el usuario autenticado si existe sesión SSR
     const supabaseServer = await getSupabaseServerClient();
     const authUser = supabaseServer
       ? (await supabaseServer.auth.getUser()).data.user
@@ -34,7 +35,6 @@ export async function POST(request: Request) {
       userId: authUser?.id,
     });
 
-    // Registrar intención de pago PENDING en Supabase (fc_payments)
     const admin = getSupabaseAdminClient();
     if (admin) {
       const plan = getPlanById(parsed.data.planId);
@@ -48,16 +48,25 @@ export async function POST(request: Request) {
       });
     }
 
-    return NextResponse.json({ ok: true, ...preference });
+    return NextResponse.json(
+      {
+        ok: true,
+        mode: preference.mode,
+        checkoutType: preference.checkoutType,
+        initPoint: preference.initPoint,
+        message: preference.message,
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch (error) {
     return NextResponse.json(
       {
         error:
           error instanceof Error
             ? error.message
-            : "No se pudo iniciar el checkout con Mercado Pago",
+            : "No se pudo iniciar el checkout con Mercado Pago.",
       },
-      { status: 500 }
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }

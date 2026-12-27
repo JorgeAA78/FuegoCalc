@@ -4,11 +4,11 @@ import { calculateSector } from "@/services/fireLoadEngine";
 import type { SectorInput } from "@/types/normativa";
 
 const materialSchema = z.object({
-  id: z.string(),
-  catalogId: z.string().optional(),
-  name: z.string().min(1),
-  weightKg: z.number().min(0),
-  calorificValueMJ: z.number().min(0),
+  id: z.string().max(80),
+  catalogId: z.string().max(80).optional(),
+  name: z.string().min(1).max(160),
+  weightKg: z.number().min(0).max(10_000_000),
+  calorificValueMJ: z.number().min(0).max(500),
   risk: z.union([
     z.literal(1),
     z.literal(2),
@@ -51,7 +51,7 @@ const sectorSchema = z.object({
   hasFuelDispensing: z.boolean().optional(),
   hasFlammableLiquidOver1m2: z.boolean().optional(),
   hasLiquidStorageOver3000L: z.boolean().optional(),
-  materials: z.array(materialSchema),
+  materials: z.array(materialSchema).max(200),
 });
 
 export async function POST(request: Request) {

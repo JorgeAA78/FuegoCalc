@@ -25,18 +25,24 @@ export async function createMercadoPagoPreference(
 ): Promise<CreatePreferenceResult> {
   const plan = getPlanById(input.planId);
   const accessToken = process.env.MERCADO_PAGO_ACCESS_TOKEN;
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const appUrl = (
+    process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"
+  ).replace(/\/+$/, "");
   const isSubscription =
     input.planId === "PRO_MONTHLY" || input.planId === "PRO_ANNUAL";
 
   if (!accessToken || accessToken.includes("xxxxxxxx")) {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "El servicio de pagos no está disponible temporalmente. Intentá más tarde."
+      );
+    }
     return {
       mode: "demo",
       checkoutType: isSubscription ? "subscription" : "one_time",
       preferenceId: `demo-${isSubscription ? "sub" : "pref"}-${Date.now()}`,
       initPoint: `${appUrl}/planes?checkout=demo&plan=${input.planId}`,
-      message:
-        "Modo demostración activo: configurá MERCADO_PAGO_ACCESS_TOKEN en .env.local para cobrar en producción.",
+      message: "Modo demostración local activo.",
     };
   }
 
@@ -46,13 +52,11 @@ export async function createMercadoPagoPreference(
   if (isSubscription) {
     if (!appUrl.startsWith("https://")) {
       throw new Error(
-        "Mercado Pago Suscripciones (débito automático) requiere una URL HTTPS pública en NEXT_PUBLIC_APP_URL (por ejemplo tu dominio en Vercel o un túnel HTTPS)."
+        "Las suscripciones recurrentes requieren conexión HTTPS segura."
       );
     }
 
     const frequency = input.planId === "PRO_ANNUAL" ? 12 : 1;
-    const cleanAppUrl = appUrl.replace(/\/+$/, "");
-    // Mercado Pago /preapproval solo permite caracteres alfanuméricos, guiones y guiones bajos en external_reference y ASCII limpio en reason
     const safeUserId = (input.userId ?? "anon").replace(/[^a-zA-Z0-9-]/g, "");
     const externalReference = `${plan.id}__${safeUserId}`;
     const cleanReason =
@@ -76,14 +80,16 @@ export async function createMercadoPagoPreference(
           transaction_amount: plan.priceARS,
           currency_id: "ARS",
         },
-        back_url: `${cleanAppUrl}/planes?status=authorized&plan=${plan.id}`,
+        back_url: `${appUrl}/planes?status=authorized&plan=${plan.id}`,
         status: "pending",
       }),
     });
 
     if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Error creando suscripción de Mercado Pago: ${errText}`);
+      console.error("Mercado Pago preapproval error status:", response.status);
+      throw new Error(
+        "No se pudo iniciar la suscripción con Mercado Pago. Intentá nuevamente."
+      );
     }
 
     const data = (await response.json()) as { id: string; init_point: string };
@@ -125,7 +131,6 @@ export async function createMercadoPagoPreference(
     },
   };
 
-  // Mercado Pago exige HTTPS público para auto_return y notification_url
   if (isHttps) {
     preferencePayload.auto_return = "approved";
     preferencePayload.notification_url = `${appUrl}/api/webhooks/mercadopago`;
@@ -141,8 +146,10 @@ export async function createMercadoPagoPreference(
   });
 
   if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Error creando preferencia de Mercado Pago: ${errText}`);
+    console.error("Mercado Pago preference error status:", response.status);
+    throw new Error(
+      "No se pudo iniciar el pago con Mercado Pago. Intentá nuevamente."
+    );
   }
 
   const data = (await response.json()) as { id: string; init_point: string };

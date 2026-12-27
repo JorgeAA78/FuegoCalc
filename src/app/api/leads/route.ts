@@ -4,17 +4,19 @@ import { dispatchN8nEvent } from "@/services/n8n";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 
 const leadSchema = z.object({
-  contactName: z.string().min(2),
-  contactEmail: z.string().email(),
-  contactPhone: z.string().optional(),
-  city: z.string().optional(),
-  province: z.string().optional(),
-  extinguishersQty: z.number().int().min(1),
-  fireResistanceReq: z.string().optional(),
+  contactName: z.string().trim().min(2).max(120),
+  contactEmail: z.string().trim().email().max(160),
+  contactPhone: z.string().trim().max(40).optional(),
+  city: z.string().trim().max(80).optional(),
+  province: z.string().trim().max(80).optional(),
+  extinguishersQty: z.number().int().min(1).max(10000),
+  fireResistanceReq: z.string().trim().max(40).optional(),
   needsSprinklers: z.boolean().default(false),
   needsDetectors: z.boolean().default(false),
-  notes: z.string().optional(),
+  notes: z.string().trim().max(1000).optional(),
 });
+
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request) {
   try {
@@ -23,8 +25,8 @@ export async function POST(request: Request) {
 
     if (!parsed.success) {
       return NextResponse.json(
-        { error: "Completá los datos de contacto correctamente", details: parsed.error.flatten() },
-        { status: 400 }
+        { error: "Completá los datos de contacto correctamente." },
+        { status: 400, headers: NO_STORE_HEADERS }
       );
     }
 
@@ -47,11 +49,18 @@ export async function POST(request: Request) {
       });
     }
 
-    return NextResponse.json({
-      ok: true,
-      message: "Solicitud recibida. Un proveedor certificado de tu zona te contactará con el presupuesto.",
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        message:
+          "Solicitud recibida. Un proveedor certificado de tu zona te contactará con el presupuesto.",
+      },
+      { headers: NO_STORE_HEADERS }
+    );
   } catch {
-    return NextResponse.json({ error: "No se pudo registrar la solicitud" }, { status: 500 });
+    return NextResponse.json(
+      { error: "No se pudo registrar la solicitud." },
+      { status: 500, headers: NO_STORE_HEADERS }
+    );
   }
 }
