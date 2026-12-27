@@ -10,8 +10,8 @@ import {
   TABLE_2_2_1_NATURAL,
   TABLE_2_2_2_MECHANICAL,
   type FireLoadBand,
-} from "@/data/normativeTables";
-import { PROTECTION_TABLE } from "@/data/protectionConditions";
+} from "@/shared/data/normativeTables";
+import { PROTECTION_TABLE } from "@/shared/data/protectionConditions";
 import { Calculator } from "lucide-react";
 
 export const metadata: Metadata = {

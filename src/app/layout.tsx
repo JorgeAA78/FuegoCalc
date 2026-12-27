@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
-import { PlanProvider } from "@/hooks/usePlan";
-import { Navbar } from "@/layouts/Navbar";
-import { Footer } from "@/layouts/Footer";
+import { PlanProvider } from "@/frontend/hooks/usePlan";
+import { Navbar } from "@/frontend/layouts/Navbar";
+import { Footer } from "@/frontend/layouts/Footer";
 
 const inter = Inter({
   subsets: ["latin"],

@@ -2,9 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { Check, CreditCard, ShieldCheck, Zap } from "lucide-react";
-import { PLANS, type PlanId } from "@/config/plans";
-import { usePlan } from "@/hooks/usePlan";
-import { cn, formatCurrencyARS } from "@/utils/formatters";
+import { PLANS, type PlanId } from "@/shared/config/plans";
+import { usePlan } from "@/frontend/hooks/usePlan";
+import { cn, formatCurrencyARS } from "@/shared/utils/formatters";
+import { createCheckoutRequest } from "@/frontend/api/client";
 
 export default function PlanesPage() {
   const { user, planId: activePlanId, setPlanId, refreshSubscription } = usePlan();
@@ -64,21 +65,12 @@ export default function PlanesPage() {
     setLoadingPlan(targetPlan);
     setCheckoutMsg(null);
     try {
-      const res = await fetch("/api/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ planId: targetPlan, payerEmail: payerEmail.trim() }),
+      const { ok, data } = await createCheckoutRequest({
+        planId: targetPlan,
+        payerEmail: payerEmail.trim(),
       });
 
-      const data = (await res.json()) as {
-        ok?: boolean;
-        mode?: "live" | "demo";
-        initPoint?: string;
-        message?: string;
-        error?: string;
-      };
-
-      if (!res.ok || !data.ok) {
+      if (!ok || !data.ok) {
         setCheckoutMsg({
           type: "error",
           text: data.error || "No se pudo iniciar el checkout.",

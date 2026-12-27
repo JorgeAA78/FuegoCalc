@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CalculatorWorkspace } from "@/features/calculator/components/CalculatorWorkspace";
+import { CalculatorWorkspace } from "@/frontend/features/calculator/components/CalculatorWorkspace";
 
 export const metadata: Metadata = {
   title: "Calculadora de Carga de Fuego Online | Decreto 351/79 Cap. 18",

@@ -4,8 +4,8 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Flame, LogIn, UserPlus, CheckCircle2, AlertCircle } from "lucide-react";
-import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { usePlan } from "@/hooks/usePlan";
+import { getSupabaseBrowserClient } from "@/frontend/lib/supabase/client";
+import { usePlan } from "@/frontend/hooks/usePlan";
 
 export default function IngresarPage() {
   const router = useRouter();
