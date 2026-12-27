@@ -6,6 +6,7 @@ import { createMercadoPagoPreference } from "@/backend/services/mercadoPago";
 import { getPlanById } from "@/shared/config/plans";
 import { getSupabaseServerClient } from "@/backend/config/supabase/server";
 import { getSupabaseAdminClient } from "@/backend/config/supabase/admin";
+import { checkRateLimit } from "@/backend/middlewares/rateLimit";
 
 const checkoutSchema = z.object({
   planId: z.enum(["SINGLE_REPORT", "PRO_MONTHLY", "PRO_ANNUAL"]),
@@ -16,6 +17,14 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request) {
   try {
+    const rl = checkRateLimit(request, "checkout", 15, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Demasiados intentos de pago. Esperá unos minutos e intentá nuevamente." },
+        { status: 429, headers: { ...NO_STORE_HEADERS, "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const body = await request.json();
     const parsed = checkoutSchema.safeParse(body);
 

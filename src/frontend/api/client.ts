@@ -35,12 +35,13 @@ export interface ConsumeCreditResponse {
 }
 
 export async function consumeReportCreditRequest(
-  project: Pick<ProjectData, "id" | "name" | "establishment" | "sectors">
+  project: Pick<ProjectData, "id" | "name" | "establishment" | "sectors">,
+  format: "pdf" | "word" = "pdf"
 ): Promise<{ ok: boolean; status: number; data: ConsumeCreditResponse }> {
   const res = await fetch("/api/credits/consume", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ project }),
+    body: JSON.stringify({ project, format }),
   });
   const data = (await res.json()) as ConsumeCreditResponse;
   return { ok: res.ok, status: res.status, data };

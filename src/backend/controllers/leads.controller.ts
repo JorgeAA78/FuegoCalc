@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { dispatchN8nEvent } from "@/backend/services/n8n";
 import { getSupabaseAdminClient } from "@/backend/config/supabase/admin";
+import { checkRateLimit } from "@/backend/middlewares/rateLimit";
 
 const leadSchema = z.object({
   contactName: z.string().trim().min(2).max(120),
@@ -22,6 +23,14 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request) {
   try {
+    const rl = checkRateLimit(request, "leads", 5, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Recibimos varias solicitudes recientemente. Intentá de nuevo en unos minutos." },
+        { status: 429, headers: { ...NO_STORE_HEADERS, "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const body = await request.json();
     const parsed = leadSchema.safeParse(body);
 

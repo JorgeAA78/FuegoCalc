@@ -4,8 +4,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSupabaseServerClient } from "@/backend/config/supabase/server";
 import { getSupabaseAdminClient } from "@/backend/config/supabase/admin";
+import { checkRateLimit } from "@/backend/middlewares/rateLimit";
 
 const consumeSchema = z.object({
+  format: z.enum(["pdf", "word"]).default("pdf"),
   project: z.object({
     id: z.string().max(100),
     name: z.string().max(160),
@@ -35,6 +37,14 @@ const NO_STORE = { "Cache-Control": "no-store" };
  */
 export async function POST(request: Request) {
   try {
+    const rl = checkRateLimit(request, "credits_consume", 20, 10 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { allowed: false, error: "Demasiadas solicitudes. Esperá unos minutos." },
+        { status: 429, headers: { ...NO_STORE, "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const body = await request.json();
     const parsed = consumeSchema.safeParse(body);
 
@@ -68,7 +78,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const { project } = parsed.data;
+    const { project, format } = parsed.data;
     const est = project.establishment;
     const businessName = est.businessName.trim() || project.name.trim() || "Estudio sin título";
     const cuit = est.cuit.trim();
@@ -95,6 +105,19 @@ export async function POST(request: Request) {
           remainingCredits: Number(sub.report_credits ?? 0),
         },
         { headers: NO_STORE }
+      );
+    }
+
+    // Word editable (.docx) es exclusivo de suscripción Profesional Pro / Estudio Anual
+    if (format === "word") {
+      return NextResponse.json(
+        {
+          allowed: false,
+          reason: "SUBSCRIPTION_REQUIRED",
+          error:
+            "La exportación en Word editable (.docx) es exclusiva de los planes Profesional Pro y Estudio Anual.",
+        },
+        { status: 403, headers: NO_STORE }
       );
     }
 

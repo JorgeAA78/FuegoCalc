@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { calculateSector } from "@/shared/engine/fireLoadEngine";
 import type { SectorInput } from "@/shared/types/normativa";
+import { checkRateLimit } from "@/backend/middlewares/rateLimit";
 
 const materialSchema = z.object({
   id: z.string().max(80),
@@ -58,6 +59,14 @@ const sectorSchema = z.object({
 
 export async function POST(request: Request) {
   try {
+    const rl = checkRateLimit(request, "calculate", 60, 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: "Demasiadas solicitudes de cálculo. Esperá unos segundos." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const body = await request.json();
     const parsed = sectorSchema.safeParse(body);
 

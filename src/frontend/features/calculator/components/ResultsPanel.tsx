@@ -85,22 +85,25 @@ export function ResultsPanel({
     !isLocalDemoPro &&
     subscription.reportCredits > 0;
 
-  const authorizeProExport = async (): Promise<boolean> => {
+  const authorizeProExport = async (format: "pdf" | "word"): Promise<boolean> => {
     setExportError(null);
     if (isLocalDemoPro) return true;
-    if (hasActiveSubscription || project.isProUnlocked) return true;
+    if (format === "pdf" && (hasActiveSubscription || project.isProUnlocked)) return true;
 
     if (!user) {
-      setExportError("Iniciá sesión para utilizar tu crédito de estudio.");
+      setExportError("Iniciá sesión para utilizar tu crédito de estudio o tu Plan Pro.");
       return false;
     }
 
-    const { ok, data } = await consumeReportCreditRequest({
-      id: project.id,
-      name: project.name,
-      establishment: project.establishment,
-      sectors: project.sectors,
-    });
+    const { ok, data } = await consumeReportCreditRequest(
+      {
+        id: project.id,
+        name: project.name,
+        establishment: project.establishment,
+        sectors: project.sectors,
+      },
+      format
+    );
 
     if (!ok || !data.allowed) {
       setExportError(
@@ -132,7 +135,7 @@ export function ResultsPanel({
 
     setExporting("pdf");
     try {
-      const ok = await authorizeProExport();
+      const ok = await authorizeProExport("pdf");
       if (!ok) return;
       generatePdfReport({
         project,
@@ -149,6 +152,8 @@ export function ResultsPanel({
     if (!canExportWord) return;
     setExporting("word");
     try {
+      const ok = await authorizeProExport("word");
+      if (!ok) return;
       await generateWordReport(project, allResults);
     } finally {
       setExporting(null);
@@ -481,26 +486,25 @@ export function ResultsPanel({
                                   {cond.appliesContextually ? "Aplica" : "No Aplica"}
                                 </span>
                               </div>
-                              <p
-                                className={cn(
-                                  "mt-1.5 text-[11px] text-slate-600 leading-relaxed",
-                                  isBlurred && "blur-[4px] select-none pointer-events-none"
-                                )}
-                                aria-hidden={isBlurred}
-                              >
-                                {cond.text}
-                              </p>
-                              {cond.contextualNote && (
-                                <div
-                                  className={cn(
-                                    "mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-800",
-                                    isBlurred && "blur-[4px] select-none pointer-events-none"
-                                  )}
-                                  aria-hidden={isBlurred}
+                              {isBlurred ? (
+                                <p
+                                  className="mt-1.5 text-[11px] text-slate-400 italic select-none"
+                                  aria-hidden="true"
                                 >
-                                  <CheckCircle2 className="h-3.5 w-3.5 text-orange-600 shrink-0" />
-                                  {cond.contextualNote}
-                                </div>
+                                  Desarrollo reglamentario completo y verificación contextual disponibles al desbloquear este estudio.
+                                </p>
+                              ) : (
+                                <>
+                                  <p className="mt-1.5 text-[11px] text-slate-600 leading-relaxed">
+                                    {cond.text}
+                                  </p>
+                                  {cond.contextualNote && (
+                                    <div className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-800">
+                                      <CheckCircle2 className="h-3.5 w-3.5 text-orange-600 shrink-0" />
+                                      {cond.contextualNote}
+                                    </div>
+                                  )}
+                                </>
                               )}
                             </div>
                           );
