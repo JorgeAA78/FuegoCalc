@@ -46,8 +46,29 @@ const MODULES = [
 ];
 
 export default function HomePage() {
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: "FuegoCalc",
+    applicationCategory: "BusinessApplication",
+    operatingSystem: "Web",
+    inLanguage: "es-AR",
+    url: "https://fuegocalc.com.ar",
+    description:
+      "Calculadora gratuita de Carga de Fuego, Resistencia al Fuego (F), Medios de Escape, Potencial Extintor y Condiciones S/C/E según Decreto Nº 351/79 Anexo VII Capítulo 18 (Argentina).",
+    offers: {
+      "@type": "Offer",
+      price: "0",
+      priceCurrency: "ARS",
+    },
+  };
+
   return (
     <div>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       {/* Hero */}
       <section className="relative overflow-hidden bg-slate-900 text-white">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(234,88,12,0.22),transparent_50%)]" />
