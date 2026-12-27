@@ -13,6 +13,7 @@ export interface PlanDefinition {
     maxSectorsPerProject: number;
     allowWordExport: boolean;
     allowWhiteLabelPdf: boolean;
+    allowCustomLogo: boolean;
     allowCloudSave: boolean;
     removeWatermark: boolean;
   };
@@ -29,7 +30,7 @@ export const PLANS: PlanDefinition[] = [
       "Calculadora completa Dec. 351/79 (Anexo VII Cap. 18)",
       "1 sector de incendio por proyecto",
       "Catálogo completo de poderes caloríficos (50+ materiales)",
-      "Resultados en vivo: Qf, F, Medios de Escape, Potencial y S/C/E",
+      "Resultados en vivo: Qf, F, Medios de Escape, Potencial y códigos S/C/E",
       "Resumen PDF descargable con marca de agua",
       "Guardado local en tu navegador",
     ],
@@ -37,6 +38,7 @@ export const PLANS: PlanDefinition[] = [
       maxSectorsPerProject: 1,
       allowWordExport: false,
       allowWhiteLabelPdf: false,
+      allowCustomLogo: false,
       allowCloudSave: false,
       removeWatermark: false,
     },
@@ -49,17 +51,18 @@ export const PLANS: PlanDefinition[] = [
     billingCycle: "Pago único",
     badge: "Sin abono",
     features: [
-      "Desbloqueo de 1 Estudio de Carga de Fuego completo",
+      "Desbloqueo de 1 Estudio de Carga de Fuego completo (1 establecimiento)",
       "Sectores de incendio ilimitados en ese establecimiento",
-      "Exportación PDF profesional SIN marca de agua",
-      "Exportación Word editable (.docx) lista para ART / Municipio",
-      "Marca blanca: tu logo, matrícula profesional y firma",
+      "Desarrollo reglamentario completo de todas las condiciones S/C/E",
+      "Exportación PDF profesional SIN marca de agua con código de registro",
+      "Carátula con tus datos de matrícula y bloque de firmas",
       "Pago seguro con Mercado Pago (tarjetas / dinero en cuenta)",
     ],
     limits: {
       maxSectorsPerProject: 50,
-      allowWordExport: true,
+      allowWordExport: false,
       allowWhiteLabelPdf: true,
+      allowCustomLogo: false,
       allowCloudSave: true,
       removeWatermark: true,
     },
@@ -75,15 +78,16 @@ export const PLANS: PlanDefinition[] = [
     features: [
       "Estudios y sectores de incendio ilimitados",
       "PDF sin marca de agua + Word editable (.docx) ilimitados",
-      "Marca blanca completa (logo de estudio + matrícula + carátula)",
+      "Logo empresarial propio en el encabezado de tus informes PDF y Word",
+      "Marca blanca completa (estudio, matrícula, carátula y código de registro)",
       "Historial de clientes en la nube y duplicación anual",
-      "Materiales personalizados reutilizables",
       "Sin publicidad + soporte prioritario por WhatsApp/Email",
     ],
     limits: {
       maxSectorsPerProject: 999,
       allowWordExport: true,
       allowWhiteLabelPdf: true,
+      allowCustomLogo: true,
       allowCloudSave: true,
       removeWatermark: true,
     },
@@ -96,7 +100,7 @@ export const PLANS: PlanDefinition[] = [
     billingCycle: "Por año",
     badge: "2 meses gratis",
     features: [
-      "Todo lo incluido en Profesional Pro",
+      "Todo lo incluido en Profesional Pro (PDF + Word + Logo empresarial)",
       "2 meses bonificados frente al plan mensual",
       "Hasta 3 matrículas profesionales en el mismo estudio",
       "Respaldo automático de proyectos y plantillas",
@@ -106,6 +110,7 @@ export const PLANS: PlanDefinition[] = [
       maxSectorsPerProject: 999,
       allowWordExport: true,
       allowWhiteLabelPdf: true,
+      allowCustomLogo: true,
       allowCloudSave: true,
       removeWatermark: true,
     },

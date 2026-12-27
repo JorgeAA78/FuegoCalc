@@ -8,17 +8,31 @@ interface PdfReportOptions {
   project: ProjectData;
   results: SectorCalculationResult[];
   isPro: boolean;
+  allowCustomLogo?: boolean;
+}
+
+function buildStudyCode(project: ProjectData): string {
+  const year = (project.establishment.studyDate || new Date().toISOString()).slice(0, 4);
+  const seed = `${project.id}|${project.establishment.businessName}|${project.establishment.cuit}`;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) {
+    hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  const code = hash.toString(36).toUpperCase().padStart(6, "0").slice(0, 6);
+  return `FC-${year}-${code}`;
 }
 
 export function generatePdfReport({
   project,
   results,
   isPro,
+  allowCustomLogo = false,
 }: PdfReportOptions): void {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 15;
+  const studyCode = buildStudyCode(project);
 
   const drawWatermarkAndFooter = (pageNum: number, totalPages: number) => {
     doc.setPage(pageNum);
@@ -55,7 +69,7 @@ export function generatePdfReport({
     doc.setFontSize(8);
     doc.setTextColor(100, 116, 139);
     const footerLeft = isPro
-      ? `${project.professional.companyName || project.professional.fullName || "Estudio de Higiene y Seguridad"} — Mat. ${project.professional.registrationNumber || "S/D"}`
+      ? `${project.professional.companyName || project.professional.fullName || "Estudio de Higiene y Seguridad"} · Mat. ${project.professional.registrationNumber || "S/D"} · Cód. ${studyCode}`
       : "Generado con FuegoCalc (Versión Gratuita) — Actualizá a Pro para marca blanca y Word editable";
     doc.text(footerLeft, margin, pageHeight - 9);
     doc.text(`Página ${pageNum} de ${totalPages}`, pageWidth - margin, pageHeight - 9, {
@@ -74,27 +88,60 @@ export function generatePdfReport({
 
   doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(18);
-  doc.text("ESTUDIO TÉCNICO DE CARGA DE FUEGO", margin, 19);
+  doc.setFontSize(17);
+  doc.text("ESTUDIO TÉCNICO DE CARGA DE FUEGO", margin, 18);
 
-  doc.setFontSize(10.5);
+  doc.setFontSize(9.5);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(203, 213, 225);
   doc.text(
-    "Ley Nº 19.587 — Decreto Reglamentario Nº 351/79 — Anexo VII — Capítulo 18 (Protección contra Incendios)",
+    "Ley Nº 19.587 — Decreto Reglamentario Nº 351/79 — Anexo VII — Capítulo 18",
     margin,
-    27
+    26
   );
 
-  doc.setFontSize(9);
+  doc.setFontSize(8.5);
   doc.setTextColor(251, 146, 60);
   doc.text(
-    isPro && project.professional.companyName
-      ? `Emitido por: ${project.professional.companyName}`
-      : "Memoria de Cálculo, Resistencia al Fuego, Medios de Escape, Potencial Extintor y Condiciones S/C/E",
+    isPro
+      ? `${project.professional.companyName ? `Emitido por: ${project.professional.companyName} · ` : ""}Registro: ${studyCode}`
+      : "Memoria de Cálculo, Resistencia al Fuego, Medios de Escape, Potencial Extintor y S/C/E",
     margin,
-    35
+    34
   );
+
+  // Logo empresarial en el encabezado (exclusivo Pro Mensual y Estudio Anual)
+  if (isPro && allowCustomLogo && project.professional.logoDataUrl) {
+    try {
+      const boxW = 36;
+      const boxH = 22;
+      const boxX = pageWidth - margin - boxW;
+      const boxY = 10;
+      doc.setFillColor(255, 255, 255);
+      doc.roundedRect(boxX, boxY, boxW, boxH, 2.5, 2.5, "F");
+
+      const props = doc.getImageProperties(project.professional.logoDataUrl);
+      const pad = 2.5;
+      const maxW = boxW - pad * 2;
+      const maxH = boxH - pad * 2;
+      const ratio = Math.min(maxW / props.width, maxH / props.height);
+      const drawW = props.width * ratio;
+      const drawH = props.height * ratio;
+      const drawX = boxX + (boxW - drawW) / 2;
+      const drawY = boxY + (boxH - drawH) / 2;
+
+      doc.addImage(
+        project.professional.logoDataUrl,
+        "PNG",
+        drawX,
+        drawY,
+        drawW,
+        drawH
+      );
+    } catch {
+      // Si el logo tuviera algún error de lectura, continuar generando el PDF sin fallar
+    }
+  }
 
   let y = 52;
 

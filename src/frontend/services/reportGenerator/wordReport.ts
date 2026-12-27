@@ -3,6 +3,7 @@ import {
   BorderStyle,
   Document,
   HeadingLevel,
+  ImageRun,
   Packer,
   Paragraph,
   ShadingType,
@@ -67,11 +68,50 @@ function makeSimpleTable(headers: string[], rows: string[][]): Table {
   });
 }
 
+async function buildLogoParagraph(logoDataUrl?: string): Promise<Paragraph | null> {
+  if (!logoDataUrl || !logoDataUrl.startsWith("data:image/")) return null;
+  try {
+    const res = await fetch(logoDataUrl);
+    const buffer = await res.arrayBuffer();
+    const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 160;
+        const maxH = 60;
+        const scale = Math.min(maxW / img.width, maxH / img.height, 1);
+        resolve({
+          w: Math.max(20, Math.round(img.width * scale)),
+          h: Math.max(20, Math.round(img.height * scale)),
+        });
+      };
+      img.onerror = () => resolve({ w: 120, h: 48 });
+      img.src = logoDataUrl;
+    });
+
+    return new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 160 },
+      children: [
+        new ImageRun({
+          type: "png",
+          data: new Uint8Array(buffer),
+          transformation: { width: dims.w, height: dims.h },
+        }),
+      ],
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function generateWordReport(
   project: ProjectData,
   results: SectorCalculationResult[]
 ): Promise<void> {
+  const logoParagraph = await buildLogoParagraph(project.professional.logoDataUrl);
+
   const children: (Paragraph | Table)[] = [
+    ...(logoParagraph ? [logoParagraph] : []),
     new Paragraph({
       alignment: AlignmentType.CENTER,
       spacing: { after: 100 },

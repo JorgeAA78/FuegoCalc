@@ -104,8 +104,9 @@ export default function PlanesPage() {
           Usalo gratis siempre. Pagá solo cuando entregás estudios profesionales.
         </h1>
         <p className="mt-3 text-base text-slate-600">
-          Elegí entre pagar por un informe único sin abono o suscribirte para descargar estudios
-          ilimitados en <strong>PDF Marca Blanca</strong> y <strong>Word editable (.docx)</strong>.
+          Elegí entre pagar por un <strong>PDF Marca Blanca único</strong> sin abono o suscribirte
+          a Pro para descargar estudios ilimitados con <strong>tu logo empresarial</strong> y{" "}
+          <strong>Word editable (.docx)</strong>.
         </p>
       </div>
 

@@ -37,12 +37,14 @@ interface SavedCloudProject {
 interface CloudProjectsBarProps {
   project: ProjectData;
   onLoadProject: (loaded: ProjectData) => void;
+  onHydrateProfile: (patch: Partial<ProjectData["professional"]>) => void;
   onNewProject: () => void;
 }
 
 export function CloudProjectsBar({
   project,
   onLoadProject,
+  onHydrateProfile,
   onNewProject,
 }: CloudProjectsBarProps) {
   const { user, subscription, hasActiveSubscription } = usePlan();
@@ -71,6 +73,31 @@ export function CloudProjectsBar({
   useEffect(() => {
     fetchProjects();
   }, [fetchProjects]);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !user) return;
+    supabase
+      .from("fc_profiles")
+      .select("full_name, title, registration_number, company_name, phone, logo_url")
+      .eq("user_id", user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!data) return;
+        const patch: Partial<ProjectData["professional"]> = {};
+        if (data.full_name) patch.fullName = data.full_name as string;
+        if (data.title) patch.title = data.title as string;
+        if (data.registration_number)
+          patch.registrationNumber = data.registration_number as string;
+        if (data.company_name) patch.companyName = data.company_name as string;
+        if (data.phone) patch.phone = data.phone as string;
+        if (data.logo_url) patch.logoDataUrl = data.logo_url as string;
+        if (Object.keys(patch).length > 0) {
+          onHydrateProfile(patch);
+        }
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   const handleSaveCloud = async () => {
     const supabase = getSupabaseBrowserClient();
@@ -123,6 +150,7 @@ export function CloudProjectsBar({
           registration_number: project.professional.registrationNumber,
           company_name: project.professional.companyName,
           phone: project.professional.phone,
+          logo_url: project.professional.logoDataUrl ?? null,
         })
         .eq("user_id", user.id);
 

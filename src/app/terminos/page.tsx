@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Términos y Condiciones | FuegoCalc",
+  title: "Términos y Condiciones",
   description: "Términos y condiciones de uso de la plataforma FuegoCalc.",
 };
 
@@ -49,22 +49,56 @@ export default function TerminosPage() {
           </h2>
           <p>
             FuegoCalc ofrece una modalidad gratuita con funcionalidades básicas y planes pagos
-            (pago único por informe o suscripción mensual/anual) que habilitan informes sin marca de
-            agua, exportación a Word editable (<code>.docx</code>), gestión multi-sector y guardado
-            en la nube. Todos los pagos son procesados de forma segura a través de{" "}
-            <strong>Mercado Pago</strong>. FuegoCalc no almacena datos de tarjetas de crédito ni
-            débito.
+            (Pack 1 Informe con exportación PDF sin marca de agua para un único establecimiento, o
+            suscripciones Profesional Pro Mensual / Estudio Anual con informes ilimitados, Word
+            editable <code>.docx</code> y logo empresarial propio). Todos los pagos son procesados
+            de forma segura a través de <strong>Mercado Pago</strong>. FuegoCalc no almacena datos
+            de tarjetas de crédito ni débito.
           </p>
         </section>
 
         <section className="space-y-2 text-sm text-slate-700 leading-relaxed">
           <h2 className="text-base font-bold text-slate-900">
-            4. Propiedad intelectual
+            4. Uso autorizado, licencia por establecimiento y prohibición de elusión
           </h2>
           <p>
-            El software, diseño, arquitectura y marca FuegoCalc son propiedad exclusiva de sus
-            titulares. Los informes técnicos generados con los datos cargados por el usuario
-            pertenecen al usuario para su presentación profesional.
+            Cada crédito adquirido mediante el <strong>Pack 1 Informe</strong> otorga una licencia
+            individual, personal e intransferible para generar y emitir el Estudio de Carga de Fuego
+            de un <strong>único establecimiento (Razón Social y CUIT)</strong>. Queda expresamente
+            prohibido realizar un uso indebido o no autorizado de la plataforma, incluyendo:
+          </p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>
+              Reutilizar, clonar o comercializar plantillas o archivos descargados bajo un plan pago
+              o vencido para terceros establecimientos con el fin de eludir el abono de los planes
+              vigentes.
+            </li>
+            <li>
+              Intentar eludir, alterar o vulnerar los límites técnicos, controles de créditos,
+              marcas de agua o mecanismos de validación de la plataforma (incluyendo automatización
+              o extracción masiva de contenidos).
+            </li>
+            <li>
+              Compartir cuentas personales entre múltiples profesionales o consultoras fuera de los
+              límites del plan contratado.
+            </li>
+          </ul>
+          <p>
+            Ante la detección de uso indebido, reutilización no autorizada o intentos de elusión de
+            pago, FuegoCalc se reserva el derecho de suspender o cancelar la cuenta infractora sin
+            derecho a reembolso, sin perjuicio de las acciones legales correspondientes.
+          </p>
+        </section>
+
+        <section className="space-y-2 text-sm text-slate-700 leading-relaxed">
+          <h2 className="text-base font-bold text-slate-900">
+            5. Propiedad intelectual
+          </h2>
+          <p>
+            El software, diseño, arquitectura, textos estructurados y marca FuegoCalc son propiedad
+            exclusiva de sus titulares. Los informes técnicos generados bajo una licencia o
+            suscripción vigente pertenecen al usuario exclusivamente para su presentación
+            profesional conforme a estos Términos.
           </p>
         </section>
 

@@ -72,6 +72,13 @@ export function ResultsPanel({
     subscription.reportCredits > 0 ||
     isLocalDemoPro;
 
+  // Word editable (.docx) y Logo empresarial son exclusivos de Pro Mensual / Estudio Anual
+  const canExportWord = hasActiveSubscription || isLocalDemoPro;
+  const canUseCustomLogo = hasActiveSubscription || isLocalDemoPro;
+
+  // En Plan Gratuito mostramos las 2 primeras condiciones S/C/E y difuminamos el resto para evitar copy-paste masivo
+  const showFullConditionsText = canExportProForThisProject;
+
   const willConsumeCredit =
     !hasActiveSubscription &&
     !project.isProUnlocked &&
@@ -127,18 +134,21 @@ export function ResultsPanel({
     try {
       const ok = await authorizeProExport();
       if (!ok) return;
-      generatePdfReport({ project, results: allResults, isPro: true });
+      generatePdfReport({
+        project,
+        results: allResults,
+        isPro: true,
+        allowCustomLogo: canUseCustomLogo,
+      });
     } finally {
       setExporting(null);
     }
   };
 
   const handleExportWord = async () => {
-    if (!canExportProForThisProject) return;
+    if (!canExportWord) return;
     setExporting("word");
     try {
-      const ok = await authorizeProExport();
-      if (!ok) return;
       await generateWordReport(project, allResults);
     } finally {
       setExporting(null);
@@ -302,7 +312,7 @@ export function ResultsPanel({
               : "Descargar PDF (Gratuito)"}
           </button>
 
-          {canExportProForThisProject ? (
+          {canExportWord ? (
             <button
               type="button"
               onClick={handleExportWord}
@@ -310,11 +320,7 @@ export function ResultsPanel({
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-60"
             >
               <FileText className="h-4 w-4 text-blue-600 shrink-0" />
-              {exporting === "word"
-                ? "Generando .docx..."
-                : willConsumeCredit
-                ? "Word .docx (usa 1 crédito)"
-                : "Descargar Word (.docx)"}
+              {exporting === "word" ? "Generando .docx..." : "Descargar Word (.docx)"}
             </button>
           ) : (
             <Link
@@ -322,7 +328,7 @@ export function ResultsPanel({
               className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-4 py-2.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25 transition-colors"
             >
               <Lock className="h-3.5 w-3.5" />
-              Word (.docx) + Sin Marca (Pro)
+              Word (.docx) + Logo (Pro)
             </Link>
           )}
         </div>
@@ -388,77 +394,144 @@ export function ResultsPanel({
           </div>
         </div>
 
-        {(["situacion", "construccion", "extincion"] as const).map((groupKey) => {
-          const items = activeResult.specificConditions[groupKey];
-          const groupTitle =
-            groupKey === "situacion"
-              ? "Situación (S)"
-              : groupKey === "construccion"
-              ? "Construcción (C)"
-              : "Extinción (E)";
+        {/* Resumen rápido de códigos siempre visible */}
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            ...activeResult.specificConditions.situacion,
+            ...activeResult.specificConditions.construccion,
+            ...activeResult.specificConditions.extincion,
+          ].map((c) => (
+            <span
+              key={`pill-${c.code}`}
+              className={cn(
+                "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold border",
+                c.appliesContextually
+                  ? "bg-orange-50 text-orange-800 border-orange-200"
+                  : "bg-slate-50 text-slate-500 border-slate-200"
+              )}
+            >
+              {c.code}
+            </span>
+          ))}
+        </div>
+
+        {(() => {
+          let renderedCount = 0;
+          let hiddenCount = 0;
 
           return (
-            <div key={groupKey} className="space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                {groupTitle}
-              </div>
+            <>
+              {(["situacion", "construccion", "extincion"] as const).map((groupKey) => {
+                const items = activeResult.specificConditions[groupKey];
+                const groupTitle =
+                  groupKey === "situacion"
+                    ? "Situación (S)"
+                    : groupKey === "construccion"
+                    ? "Construcción (C)"
+                    : "Extinción (E)";
 
-              {groupKey === "extincion" && activeResult.flammableDepositRuleApplies && (
-                <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900 font-semibold">
-                  Cumplirá lo indicado en Depósito de Inflamables (Cuadro de Protección — Riesgo 2).
-                </div>
-              )}
-
-              {items.length === 0 ? (
-                <p className="text-xs text-slate-400 italic">
-                  Sin condiciones específicas en esta categoría.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {items.map((cond) => (
-                    <div
-                      key={cond.code}
-                      className={cn(
-                        "rounded-lg border p-3 text-xs",
-                        cond.appliesContextually
-                          ? "border-slate-200 bg-slate-50/70"
-                          : "border-slate-100 bg-white opacity-75"
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-900">
-                          <span className="inline-block rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white mr-1.5">
-                            {cond.code}
-                          </span>
-                          {cond.title.replace(/^Condición [SCE] \d+ — /, "")}
-                        </span>
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold",
-                            cond.appliesContextually
-                              ? "bg-orange-100 text-orange-800"
-                              : "bg-emerald-100 text-emerald-700"
-                          )}
-                        >
-                          {cond.appliesContextually ? "Aplica" : "No Aplica"}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 text-[11px] text-slate-600 leading-relaxed">
-                        {cond.text}
-                      </p>
-                      {cond.contextualNote && (
-                        <div className="mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-800">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-orange-600 shrink-0" />
-                          {cond.contextualNote}
-                        </div>
-                      )}
+                return (
+                  <div key={groupKey} className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      {groupTitle}
                     </div>
-                  ))}
+
+                    {groupKey === "extincion" && activeResult.flammableDepositRuleApplies && (
+                      <div className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900 font-semibold">
+                        Cumplirá lo indicado en Depósito de Inflamables (Cuadro de Protección — Riesgo 2).
+                      </div>
+                    )}
+
+                    {items.length === 0 ? (
+                      <p className="text-xs text-slate-400 italic">
+                        Sin condiciones específicas en esta categoría.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {items.map((cond) => {
+                          renderedCount += 1;
+                          const isBlurred = !showFullConditionsText && renderedCount > 2;
+                          if (isBlurred) hiddenCount += 1;
+
+                          return (
+                            <div
+                              key={cond.code}
+                              className={cn(
+                                "rounded-lg border p-3 text-xs relative overflow-hidden",
+                                cond.appliesContextually
+                                  ? "border-slate-200 bg-slate-50/70"
+                                  : "border-slate-100 bg-white opacity-75"
+                              )}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-slate-900">
+                                  <span className="inline-block rounded bg-slate-900 px-1.5 py-0.5 text-[10px] text-white mr-1.5">
+                                    {cond.code}
+                                  </span>
+                                  {cond.title.replace(/^Condición [SCE] \d+ — /, "")}
+                                </span>
+                                <span
+                                  className={cn(
+                                    "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold",
+                                    cond.appliesContextually
+                                      ? "bg-orange-100 text-orange-800"
+                                      : "bg-emerald-100 text-emerald-700"
+                                  )}
+                                >
+                                  {cond.appliesContextually ? "Aplica" : "No Aplica"}
+                                </span>
+                              </div>
+                              <p
+                                className={cn(
+                                  "mt-1.5 text-[11px] text-slate-600 leading-relaxed",
+                                  isBlurred && "blur-[4px] select-none pointer-events-none"
+                                )}
+                                aria-hidden={isBlurred}
+                              >
+                                {cond.text}
+                              </p>
+                              {cond.contextualNote && (
+                                <div
+                                  className={cn(
+                                    "mt-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-800",
+                                    isBlurred && "blur-[4px] select-none pointer-events-none"
+                                  )}
+                                  aria-hidden={isBlurred}
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-orange-600 shrink-0" />
+                                  {cond.contextualNote}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {!showFullConditionsText && hiddenCount > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="flex items-start gap-2">
+                    <Lock className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>+{hiddenCount} condición(es) reglamentaria(s)</strong> en vista previa.
+                      Desbloqueá el estudio con <strong>Pack 1 Informe</strong> o{" "}
+                      <strong>Plan Pro</strong> para acceder al texto completo y exportar sin marca de agua.
+                    </span>
+                  </div>
+                  <Link
+                    href="/planes"
+                    className="shrink-0 inline-flex items-center justify-center rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-orange-600 transition-colors"
+                  >
+                    Desbloquear
+                  </Link>
                 </div>
               )}
-            </div>
+            </>
           );
-        })}
+        })()}
       </div>
 
       {/* Monetización B2B opcional (solo visible en Free o como servicio opcional) */}

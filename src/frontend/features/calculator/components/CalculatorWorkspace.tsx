@@ -135,6 +135,7 @@ export function CalculatorWorkspace() {
       <CloudProjectsBar
         project={project}
         onLoadProject={replaceProject}
+        onHydrateProfile={updateProfessional}
         onNewProject={resetProject}
       />
 
