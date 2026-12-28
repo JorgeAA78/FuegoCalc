@@ -22,10 +22,10 @@ const IRAM_AND_LEGAL_NORMS = [
   "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Seguridad e Higiene en el Trabajo",
   "Decreto Nº 351/79 – Anexo VII, Capítulo 18 – Protección contra Incendios (Secciones 1 a 7)",
   "Decreto Nº 351/79 – Anexo VII, Capítulo 18, Sección 3 – Medios de Escape",
-  "Art. 3.1 – Factor de ocupación según uso del local",
-  "Art. 3.2.1 – Cantidad de medios de escape según número de ocupantes",
-  "Art. 3.2.2 – Distancias máximas y disposición de salidas",
-  "Art. 3.2.3 – Requisitos para escaleras y subsuelos",
+  "Art. 3.1.1 / 3.1.2 – Ancho mínimo de salida (criterio general 1,10 m) y factor de ocupación",
+  "Art. 3.1.3.1 / 3.1.3.2 – Número de medios de escape (1 salida hasta 3 u.a.s.; n/4 + 1 para n ≥ 4)",
+  "Art. 3.2.1 / 3.2.2 – Disposición de salidas y distancias máximas de recorrido",
+  "Art. 3.2.3 – Requisitos para pisos altos, escaleras y subsuelos",
   "IRAM 3523 – Extintores a base de polvo bajo presión, manuales",
   "IRAM 3550 – Extintores a base de polvo bajo presión, sobre ruedas",
   "IRAM 3509 – Extintores a base de CO₂, manuales",
@@ -267,7 +267,7 @@ export async function generateWordReport(
       spacing: { after: 140 },
       children: [
         new TextRun({
-          text: "Los medios de escape son todas aquellas vías de circulación que permiten a los ocupantes evacuar en forma segura hacia la vía pública o a un lugar seguro en caso de siniestro (Decreto Nº 351/79, Anexo VII, Capítulo 18, Sección 3). El número de ocupantes (N) se determina dividiendo la superficie del local por el factor de ocupación (Art. 3.1). A partir de N se calculan las unidades de ancho de salida (N/100, redondeando al entero superior cuando la fracción ≥ 0,5; mínimo 2 u.a.s.), el ancho mínimo de cada salida y la cantidad de medios de escape (Art. 3.1.3 / 3.2.1: 1 salida cada 4 unidades de ancho, mínimo 2 salidas para más de 300 ocupantes).",
+          text: "Los medios de escape son todas aquellas vías de circulación que permiten a los ocupantes evacuar en forma segura hacia la vía pública o a un lugar seguro en caso de siniestro (Decreto Nº 351/79, Anexo VII, Capítulo 18, Sección 3). El número de ocupantes (N) se determina dividiendo la superficie del local por el factor de ocupación (Art. 3.1.2). A partir de N se calculan las unidades de ancho de salida (n = N/100, redondeando al entero superior cuando la fracción ≥ 0,5; mínimo 2 u.a.s.) y el ancho mínimo de cada salida (criterio general 1,10 m para 2 u.a.s.; admitiéndose 0,96 m únicamente como excepción reglamentaria del Art. 3.1.1 en edificios existentes con imposibilidad técnica justificada de ampliación). La cantidad de medios de escape responde al Art. 3.1.3.1 (1 salida hasta 3 u.a.s., salvo exigencia de situación del Art. 3.2) y al Art. 3.1.3.2 (expresión n/4 + 1 con redondeo para 4 o más u.a.s.).",
           font: "Calibri",
           size: 20,
         }),
@@ -438,7 +438,7 @@ export async function generateWordReport(
                 ? "Construcción"
                 : "Extinción",
               `${c.text}${c.contextualNote ? ` — Nota: ${c.contextualNote}` : ""}`,
-              c.appliesContextually ? "APLICA" : "NO APLICA",
+              c.complianceStatus === "EXIGIBLE" ? "APLICA · EXIGIBLE" : "APLICA · CUMPLE",
             ])
           : [["—", "—", "Sin condiciones específicas adicionales.", "—"]]
       )
@@ -458,9 +458,27 @@ export async function generateWordReport(
 
     conclusionRows.push([`Cantidad de extintores — ${r.sectorName} (Art. 7.1.1)`, extLabel]);
     conclusionRows.push([
-      `Medios de escape — ${r.sectorName} (Art. 3.2.1)`,
+      `Medios de escape — ${r.sectorName} (Art. 3.1.3 / 3.2.1)`,
       `${r.minExitCount} medio(s) · Ancho mínimo: ${formatNumber(r.minExitWidthMeters, 2)} m`,
     ]);
+
+    const formatCondSummary = (
+      items: SectorCalculationResult["specificConditions"]["situacion"]
+    ): string | null => {
+      if (items.length === 0) return null;
+      const exigibles = items.filter((c) => c.complianceStatus === "EXIGIBLE").map((c) => c.code);
+      const cumplen = items.filter((c) => c.complianceStatus === "CUMPLE").map((c) => c.code);
+      const parts: string[] = [];
+      if (exigibles.length) parts.push(`${exigibles.join(", ")} (Exigible)`);
+      if (cumplen.length) parts.push(`${cumplen.join(", ")} (Cumple)`);
+      return parts.join(" · ");
+    };
+    const sSum = formatCondSummary(r.specificConditions.situacion);
+    const cSum = formatCondSummary(r.specificConditions.construccion);
+    const eSum = formatCondSummary(r.specificConditions.extincion);
+    if (sSum) conclusionRows.push([`Condiciones de Situación (S) — ${r.sectorName}`, sSum]);
+    if (cSum) conclusionRows.push([`Condiciones de Construcción (C) — ${r.sectorName}`, cSum]);
+    if (eSum) conclusionRows.push([`Condiciones de Extinción (E) — ${r.sectorName}`, eSum]);
   });
 
   const escapeSummaryNarrative = results

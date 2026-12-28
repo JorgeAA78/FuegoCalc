@@ -491,12 +491,14 @@ export function ResultsPanel({
                                 <span
                                   className={cn(
                                     "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold",
-                                    cond.appliesContextually
+                                    cond.complianceStatus === "EXIGIBLE"
                                       ? "bg-orange-100 text-orange-800"
-                                      : "bg-emerald-100 text-emerald-700"
+                                      : "bg-emerald-100 text-emerald-800"
                                   )}
                                 >
-                                  {cond.appliesContextually ? "Aplica" : "No Aplica"}
+                                  {cond.complianceStatus === "EXIGIBLE"
+                                    ? "Aplica · Exigible"
+                                    : "Aplica · Cumple"}
                                 </span>
                               </div>
                               {isBlurred ? (

@@ -29,6 +29,8 @@ const sectorSchema = z.object({
   name: z.string().min(1),
   areaM2: z.number().positive(),
   floorAreaM2: z.number().positive().optional(),
+  escapeFloorsCount: z.number().int().min(1).max(100).optional(),
+  customOccupancyFactorX: z.number().positive().max(1000).optional(),
   predominantActivity: z.enum([
     "RESIDENCIAL_ADMINISTRATIVO",
     "COMERCIAL_INDUSTRIAL_DEPOSITO",
@@ -38,6 +40,8 @@ const sectorSchema = z.object({
   occupancyUse: z.enum(["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"]),
   ventilation: z.enum(["NATURAL", "MECANICA"]),
   buildingStatus: z.enum(["NUEVO", "EXISTENTE"]),
+  applyExistingWidthException: z.boolean().optional(),
+  existingWidthExceptionJustification: z.string().max(400).optional(),
   floorLevel: z.enum([
     "PISO_BAJO",
     "PISO_ALTO",
@@ -54,6 +58,7 @@ const sectorSchema = z.object({
   hasFuelDispensing: z.boolean().optional(),
   hasFlammableLiquidOver1m2: z.boolean().optional(),
   hasLiquidStorageOver3000L: z.boolean().optional(),
+  surveyedExtinguishers: z.number().int().min(0).optional(),
   materials: z.array(materialSchema).max(200),
 });
 

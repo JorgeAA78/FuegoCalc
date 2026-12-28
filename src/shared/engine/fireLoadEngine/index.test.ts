@@ -70,6 +70,10 @@ describe("Motor de Cálculo de Carga de Fuego - Decreto 351/79 Anexo VII Cap. 18
       "E12",
       "E13",
     ]);
+    // C3 aplica por Cuadro para Depósito R3 y CUMPLE por superficie (250 m² <= 1000 m²)
+    const c3 = res.specificConditions.construccion.find((c) => c.code === "C3");
+    expect(c3?.complianceStatus).toBe("CUMPLE");
+    expect(c3?.appliesContextually).toBe(false);
   });
 
   it("detecta NP en actividad residencial/administrativa con inflamables (R2) y en Cuadro 2.2.2", () => {
@@ -101,7 +105,19 @@ describe("Motor de Cálculo de Carga de Fuego - Decreto 351/79 Anexo VII Cap. 18
     expect(res.dominantRisk).toBe(2);
     expect(res.isRiskPermittedInActivity).toBe(false);
     expect(res.fireResistance).toBe("NP");
-    expect(res.minExitWidthMeters).toBe(0.96); // Edificio existente 2 u.a.s.
+    // Criterio general Art. 3.1.1: incluso en edificio existente rige 1,10 m salvo excepción explícita
+    expect(res.usesExistingWidthException).toBe(false);
+    expect(res.minExitWidthMeters).toBe(1.1);
+
+    // Con excepción reglamentaria Art. 3.1.1 explícita (imposibilidad técnica de ampliación) => 0,96 m
+    const resExcepcion = calculateSector({
+      ...sector,
+      applyExistingWidthException: true,
+      existingWidthExceptionJustification: "Muros portantes existentes impiden ampliación.",
+    });
+    expect(resExcepcion.usesExistingWidthException).toBe(true);
+    expect(resExcepcion.minExitWidthMeters).toBe(0.96);
+    expect(resExcepcion.generalAlerts.some((a) => a.article === "Punto 3.1.1")).toBe(true);
   });
 
   it("aplica redondeo de unidades de salida, fórmula n/4 + 1 y duplicación en 2º subsuelo", () => {
@@ -272,6 +288,7 @@ describe("Motor de Cálculo de Carga de Fuego - Decreto 351/79 Anexo VII Cap. 18
       occupancyUse: "c",
       ventilation: "NATURAL",
       buildingStatus: "EXISTENTE",
+      applyExistingWidthException: true,
       floorLevel: "SEGUNDO_SUBSUELO_O_INFERIOR",
       buildingHeightM: 6,
       upperFloorsCount: 0,
@@ -283,7 +300,8 @@ describe("Motor de Cálculo de Carga de Fuego - Decreto 351/79 Anexo VII Cap. 18
     expect(res.occupancyFactorIsManual).toBe(true);
     expect(res.escapeFloorsCount).toBe(2);
     expect(res.escapeAnalyzedAreaM2).toBe(500);
-    expect(res.buildingStatusLabel).toBe("Existente");
+    expect(res.buildingStatusLabel).toContain("Existente");
+    expect(res.usesExistingWidthException).toBe(true);
     expect(res.floorLevelLabel).toBe("Subsuelo inferior al 1°");
     expect(res.occupantsAreDeclared).toBe(true);
     expect(res.occupantsCount).toBe(23);

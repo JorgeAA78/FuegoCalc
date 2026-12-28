@@ -20,6 +20,7 @@ import {
 } from "@/shared/data/protectionConditions";
 import type {
   ConditionCode,
+  ConditionComplianceStatus,
   ConditionDetail,
   FireClass,
   GeneralRequirementAlert,
@@ -39,10 +40,17 @@ export function getFireLoadBand(fireLoadKgM2: number): FireLoadBand {
 
 export function calculateMinExitWidthMeters(
   units: number,
-  buildingStatus: "NUEVO" | "EXISTENTE"
+  buildingStatus: "NUEVO" | "EXISTENTE",
+  applyExistingWidthException = false
 ): number {
   const safeUnits = Math.max(2, units);
-  if (buildingStatus === "NUEVO") {
+  // Criterio general (Apartado 3.1.1): 1,10 m para 2 u.a.s. (tabla general).
+  // El ancho reducido (0,96 m para 2 u.a.s.) es una excepción reglamentaria
+  // aplicable únicamente a edificios existentes con imposibilidad técnica justificada de ampliación.
+  const useReducedExistingTable =
+    buildingStatus === "EXISTENTE" && applyExistingWidthException;
+
+  if (!useReducedExistingTable) {
     if (EXIT_WIDTH_TABLE_NEW[safeUnits] !== undefined) {
       return EXIT_WIDTH_TABLE_NEW[safeUnits];
     }
@@ -82,7 +90,11 @@ function evaluateConditionContext(
   code: ConditionCode,
   input: SectorInput,
   dominantRisk: RiskLevel
-): { appliesContextually: boolean; contextualNote?: string } {
+): {
+  complianceStatus: ConditionComplianceStatus;
+  appliesContextually: boolean;
+  contextualNote?: string;
+} {
   const floorArea = input.floorAreaM2 && input.floorAreaM2 > 0 ? input.floorAreaM2 : input.areaM2;
   const accumulatedArea = input.totalAccumulatedFloorAreaM2 ?? floorArea;
   const basement = isBasement(input.floorLevel);
@@ -92,65 +104,76 @@ function evaluateConditionContext(
     case "C3":
       if (floorArea > 2000) {
         return {
+          complianceStatus: "EXIGIBLE",
           appliesContextually: true,
-          contextualNote: `Superficie (${floorArea} m²) supera 2.000 m²: obliga a subdividir con muros cortafuego en sectores <= 1.000 m².`,
+          contextualNote: `Superficie (${floorArea} m²) supera 2.000 m²: obliga a subdividir con muros cortafuego en sectores ≤ 1.000 m².`,
         };
       }
       if (floorArea > 1000) {
         return {
+          complianceStatus: "EXIGIBLE",
           appliesContextually: true,
           contextualNote: `Superficie (${floorArea} m²) supera 1.000 m²: subdividir con muro cortafuego o proteger toda el área con rociadores automáticos (hasta 2.000 m²).`,
         };
       }
       return {
+        complianceStatus: "CUMPLE",
         appliesContextually: false,
-        contextualNote: `Cumple por superficie actual (${floorArea} m² <= 1.000 m²).`,
+        contextualNote: `Condición aplicable por Cuadro de Protección. Cumple el requisito dimensional (${floorArea} m² ≤ 1.000 m²): no requiere subdivisiones con muros cortafuego.`,
       };
 
     case "C4":
       if (input.areaM2 > 3000) {
         return {
+          complianceStatus: "EXIGIBLE",
           appliesContextually: true,
-          contextualNote: `Superficie cubierta (${input.areaM2} m²) supera 3.000 m²: obliga a colocar muro cortafuego (sectores <= 1.500 m²).`,
+          contextualNote: `Superficie cubierta (${input.areaM2} m²) supera 3.000 m²: obliga a colocar muro cortafuego (sectores ≤ 1.500 m²).`,
         };
       }
       if (input.areaM2 > 1500) {
         return {
+          complianceStatus: "EXIGIBLE",
           appliesContextually: true,
           contextualNote: `Superficie cubierta (${input.areaM2} m²) supera 1.500 m²: colocar muro cortafuego o rociadores automáticos (hasta 3.000 m²).`,
         };
       }
       return {
+        complianceStatus: "CUMPLE",
         appliesContextually: false,
-        contextualNote: `Cumple por superficie cubierta actual (${input.areaM2} m² <= 1.500 m²).`,
+        contextualNote: `Condición aplicable por Cuadro de Protección. Cumple el requisito dimensional (${input.areaM2} m² ≤ 1.500 m²): no requiere muros cortafuego ni rociadores.`,
       };
 
     case "C7":
       if (input.hasLiquidStorageOver3000L) {
         return {
+          complianceStatus: "EXIGIBLE",
           appliesContextually: true,
-          contextualNote: "Declarado depósito de líquidos > 3.000 L: exigir recinto/batea estanca.",
+          contextualNote: "Declarado depósito de líquidos > 3.000 L: exigir recinto/batea estanca antiderrame.",
         };
       }
       return {
+        complianceStatus: "CUMPLE",
         appliesContextually: false,
-        contextualNote: "Aplica únicamente si el depósito de líquidos supera los 3.000 litros.",
+        contextualNote: "Condición aplicable por Cuadro de Protección. Sin depósito de líquidos > 3.000 L declarado: no requiere batea de contención adicional.",
       };
 
     case "C8":
       if (basement) {
         return {
+          complianceStatus: "EXIGIBLE",
           appliesContextually: true,
           contextualNote: "ALERTA: Condición C 8 prohíbe expresamente la construcción de subsuelos.",
         };
       }
       if (input.upperFloorsCount > 1 && input.protectionUse !== "ESTACION_SERVICIO_GARAJE") {
         return {
+          complianceStatus: "EXIGIBLE",
           appliesContextually: true,
           contextualNote: `ALERTA: Se declararon ${input.upperFloorsCount} pisos altos; C 8 permite como máximo 1 piso alto con salida independiente.`,
         };
       }
       return {
+        complianceStatus: "EXIGIBLE",
         appliesContextually: true,
         contextualNote: "Verificar límite de 1 piso alto con salida independiente y ausencia de subsuelos.",
       };
@@ -159,10 +182,11 @@ function evaluateConditionContext(
       const limit = basement ? 300 : 600;
       const triggered = floorArea > limit;
       return {
+        complianceStatus: triggered ? "EXIGIBLE" : "CUMPLE",
         appliesContextually: triggered,
         contextualNote: triggered
-          ? `Aplica: Superficie (${floorArea} m²) excede ${limit} m² (${basement ? "subsuelo" : "planta"}) → requiere Condición E 1 (servicio de agua).`
-          : `No aplica por superficie (${floorArea} m² <= ${limit} m²).`,
+          ? `Superficie (${floorArea} m²) excede ${limit} m² (${basement ? "subsuelo" : "planta"}) → exige Condición E 1 (servicio de agua contra incendio).`
+          : `Condición aplicable por Cuadro de Protección. Cumple por superficie (${floorArea} m² ≤ ${limit} m²): no dispara exigencia de servicio de agua E 1.`,
       };
     }
 
@@ -170,10 +194,11 @@ function evaluateConditionContext(
       const limit = basement ? 500 : 1000;
       const triggered = floorArea > limit;
       return {
+        complianceStatus: triggered ? "EXIGIBLE" : "CUMPLE",
         appliesContextually: triggered,
         contextualNote: triggered
-          ? `Aplica: Superficie (${floorArea} m²) excede ${limit} m² (${basement ? "subsuelo" : "planta"}) → requiere Condición E 1 (servicio de agua).`
-          : `No aplica por superficie (${floorArea} m² <= ${limit} m²).`,
+          ? `Superficie (${floorArea} m²) excede ${limit} m² (${basement ? "subsuelo" : "planta"}) → exige Condición E 1 (servicio de agua contra incendio).`
+          : `Condición aplicable por Cuadro de Protección. Cumple por superficie (${floorArea} m² ≤ ${limit} m²): no dispara exigencia de servicio de agua E 1.`,
       };
     }
 
@@ -181,10 +206,11 @@ function evaluateConditionContext(
       const limit = inUpperOrBasement ? 150 : 500;
       const triggered = floorArea > limit;
       return {
+        complianceStatus: triggered ? "EXIGIBLE" : "CUMPLE",
         appliesContextually: triggered,
         contextualNote: triggered
-          ? `Aplica: Superficie (${floorArea} m²) excede ${limit} m² → requiere Condición E 1 (servicio de agua).`
-          : `No aplica por superficie (${floorArea} m² <= ${limit} m²).`,
+          ? `Superficie (${floorArea} m²) excede ${limit} m² → exige Condición E 1 (servicio de agua contra incendio).`
+          : `Condición aplicable por Cuadro de Protección. Cumple por superficie (${floorArea} m² ≤ ${limit} m²): no dispara exigencia de servicio de agua E 1.`,
       };
     }
 
@@ -192,10 +218,11 @@ function evaluateConditionContext(
       const limit = basement ? 800 : 1500;
       const triggered = floorArea > limit;
       return {
+        complianceStatus: triggered ? "EXIGIBLE" : "CUMPLE",
         appliesContextually: triggered,
         contextualNote: triggered
-          ? `Aplica: Superficie (${floorArea} m²) excede ${limit} m² → requiere Condición E 1 + boca de impulsión.`
-          : `No aplica por superficie (${floorArea} m² <= ${limit} m²).`,
+          ? `Superficie (${floorArea} m²) excede ${limit} m² → exige Condición E 1 + boca de impulsión.`
+          : `Condición aplicable por Cuadro de Protección. Cumple por superficie (${floorArea} m² ≤ ${limit} m²): no dispara exigencia de servicio de agua E 1.`,
       };
     }
 
@@ -203,64 +230,71 @@ function evaluateConditionContext(
       const limit = dominantRisk === 2 ? 600 : dominantRisk === 3 ? 1000 : 1500;
       const triggered = input.areaM2 > limit;
       return {
+        complianceStatus: triggered ? "EXIGIBLE" : "CUMPLE",
         appliesContextually: triggered,
         contextualNote: triggered
-          ? `Aplica: Predio al aire libre (${input.areaM2} m²) supera ${limit} m² para Riesgo ${dominantRisk} → requiere Condición E 1.`
-          : `No aplica por superficie del predio (${input.areaM2} m² <= ${limit} m² para R${dominantRisk}).`,
+          ? `Predio al aire libre (${input.areaM2} m²) supera ${limit} m² para Riesgo ${dominantRisk} → exige Condición E 1.`
+          : `Condición aplicable por Cuadro de Protección. Cumple por superficie del predio (${input.areaM2} m² ≤ ${limit} m² para R${dominantRisk}): no dispara E 1.`,
       };
     }
 
     case "E10": {
       const triggered = input.floorLevel === "SEGUNDO_SUBSUELO_O_INFERIOR";
       return {
+        complianceStatus: triggered ? "EXIGIBLE" : "CUMPLE",
         appliesContextually: triggered,
         contextualNote: triggered
-          ? "Aplica: Garaje en 2º subsuelo o inferior → requiere rociadores automáticos."
-          : "No aplica: rige únicamente a partir del 2º subsuelo inclusive.",
+          ? "Garaje en 2º subsuelo o inferior → exige instalación de rociadores automáticos."
+          : "Condición aplicable por Cuadro de Protección. Sector fuera de 2º subsuelo o inferior: no dispara exigencia de rociadores automáticos.",
       };
     }
 
     case "E11": {
       const triggered = input.upperFloorsCount > 2 && accumulatedArea > 900;
       return {
+        complianceStatus: triggered ? "EXIGIBLE" : "CUMPLE",
         appliesContextually: triggered,
         contextualNote: triggered
-          ? `Aplica: Más de 2 pisos altos (${input.upperFloorsCount}) y superficie acumulada (${accumulatedArea} m²) > 900 m² → detectores/avisadores automáticos.`
-          : `No aplica actualmente (requiere > 2 pisos altos y > 900 m² acumulados).`,
+          ? `Más de 2 pisos altos (${input.upperFloorsCount}) y superficie acumulada (${accumulatedArea} m²) > 900 m² → exige detectores/avisadores automáticos.`
+          : "Condición aplicable por Cuadro de Protección. Cumple por configuración edilicia actual (no supera 2 pisos altos ni 900 m² acumulados): no dispara detectores automáticos.",
       };
     }
 
     case "E12": {
       const triggered = input.upperFloorsCount > 2 && accumulatedArea > 900;
       return {
+        complianceStatus: triggered ? "EXIGIBLE" : "CUMPLE",
         appliesContextually: triggered,
         contextualNote: triggered
-          ? `Aplica: Más de 2 pisos altos (${input.upperFloorsCount}) y superficie acumulada (${accumulatedArea} m²) > 900 m² → rociadores automáticos.`
-          : `No aplica actualmente (requiere > 2 pisos altos y > 900 m² acumulados).`,
+          ? `Más de 2 pisos altos (${input.upperFloorsCount}) y superficie acumulada (${accumulatedArea} m²) > 900 m² → exige rociadores automáticos.`
+          : "Condición aplicable por Cuadro de Protección. Cumple por configuración edilicia actual (no supera 2 pisos altos ni 900 m² acumulados): no dispara rociadores automáticos.",
       };
     }
 
     case "E13": {
       if (input.areaM2 > 250) {
         return {
+          complianceStatus: "EXIGIBLE",
           appliesContextually: true,
-          contextualNote: `Aplica (${input.areaM2} m² > 250 m²): estiba a 1 m de ejes divisorios, camino de ronda en muros y entre estibas, máx. 200 m² por estiba y 0,25 m a luminarias.`,
+          contextualNote: `Superficie (${input.areaM2} m²) > 250 m²: estiba a 1 m de ejes divisorios, camino de ronda en muros y entre estibas, máx. 200 m² por estiba y 0,25 m a luminarias.`,
         };
       }
       if (input.areaM2 > 100) {
         return {
+          complianceStatus: "EXIGIBLE",
           appliesContextually: true,
-          contextualNote: `Aplica (${input.areaM2} m² > 100 m²): la estiba debe distar al menos 1 m de ejes divisorios y respetar 0,25 m respecto a luminarias.`,
+          contextualNote: `Superficie (${input.areaM2} m²) > 100 m²: la estiba debe distar al menos 1 m de ejes divisorios y respetar 0,25 m respecto a luminarias.`,
         };
       }
       return {
+        complianceStatus: "CUMPLE",
         appliesContextually: false,
-        contextualNote: `Superficie (${input.areaM2} m²) <= 100 m²: sin exigencia obligatoria de camino de ronda por E 13.`,
+        contextualNote: `Condición aplicable por Cuadro de Protección. Cumple por superficie actual (${input.areaM2} m² ≤ 100 m²): sin exigencia obligatoria de camino de ronda.`,
       };
     }
 
     default:
-      return { appliesContextually: true };
+      return { complianceStatus: "EXIGIBLE", appliesContextually: true };
   }
 }
 
@@ -346,8 +380,20 @@ export function calculateSector(input: SectorInput): SectorCalculationResult {
       ? Math.floor(input.escapeFloorsCount)
       : 1;
   const escapeAnalyzedAreaM2 = Number((floorAreaM2 * escapeFloorsCount).toFixed(2));
+  const usesExistingWidthException =
+    input.buildingStatus === "EXISTENTE" &&
+    Boolean(input.applyExistingWidthException);
+  const existingWidthExceptionJustification =
+    usesExistingWidthException && input.existingWidthExceptionJustification?.trim()
+      ? input.existingWidthExceptionJustification.trim()
+      : undefined;
+
   const buildingStatusLabel =
-    input.buildingStatus === "NUEVO" ? "Nuevo" : "Existente";
+    input.buildingStatus === "NUEVO"
+      ? "Nuevo (criterio general 1,10 m)"
+      : usesExistingWidthException
+      ? "Existente (excepción reglamentaria Art. 3.1.1 — 0,96 m)"
+      : "Existente (criterio general 1,10 m)";
   const floorLevelLabel = getFloorLevelLabel(input.floorLevel);
 
   const occupantsAreDeclared =
@@ -374,7 +420,8 @@ export function calculateSector(input: SectorInput): SectorCalculationResult {
   const exitWidthUnitsRequired = Math.max(2, exitWidthUnitsRounded);
   const minExitWidthMeters = calculateMinExitWidthMeters(
     exitWidthUnitsRequired,
-    input.buildingStatus
+    input.buildingStatus,
+    usesExistingWidthException
   );
 
   // 3.1.3: Cantidad de medios de escape
@@ -592,6 +639,7 @@ export function calculateSector(input: SectorInput): SectorCalculationResult {
       const ctx = evaluateConditionContext(code, input, dominantRisk);
       return {
         ...def,
+        complianceStatus: ctx.complianceStatus,
         appliesContextually: ctx.appliesContextually,
         contextualNote: ctx.contextualNote,
       };
@@ -694,6 +742,21 @@ export function calculateSector(input: SectorInput): SectorCalculationResult {
   const escapeNotes: string[] = [
     "Distancia máxima a una salida: 40 m (20 m en sótanos) — Art. 3.2.2 y 3.2.3.2.",
   ];
+  if (usesExistingWidthException) {
+    const justifSuffix = existingWidthExceptionJustification
+      ? ` Justificación: ${existingWidthExceptionJustification}`
+      : " Corresponde verificar antigüedad de la edificación y adjuntar justificación técnica de imposibilidad de ampliación.";
+    escapeNotes.push(
+      `Excepción reglamentaria Art. 3.1.1 aplicada (ancho mínimo reducido en edificio existente).${justifSuffix}`
+    );
+    generalAlerts.push({
+      article: "Punto 3.1.1",
+      category: "ESCAPE",
+      severity: "warning",
+      title: "Excepción de ancho mínimo reducido en edificio existente",
+      description: `Se adoptó la tabla reducida de edificios existentes (${minExitWidthMeters.toFixed(2)} m). Conforme al Apartado 3.1.1, requiere verificar la antigüedad de la edificación y justificar técnicamente la imposibilidad de ampliar las salidas.${existingWidthExceptionJustification ? ` Justificación registrada: ${existingWidthExceptionJustification}` : ""}`,
+    });
+  }
   if (input.floorLevel === "SEGUNDO_SUBSUELO_O_INFERIOR") {
     escapeNotes.push(
       "Subsuelo inferior al 1°: distancia máxima a caja de escalera reducida a 20 m — Art. 3.2.3.2."
@@ -739,6 +802,8 @@ export function calculateSector(input: SectorInput): SectorCalculationResult {
     escapeFloorsCount,
     escapeAnalyzedAreaM2,
     buildingStatusLabel,
+    usesExistingWidthException,
+    existingWidthExceptionJustification,
     floorLevelLabel,
     occupantsCount,
     occupantsAreDeclared,

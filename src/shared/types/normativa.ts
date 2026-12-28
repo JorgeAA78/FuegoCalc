@@ -97,6 +97,8 @@ export interface SectorInput {
   occupancyUse: OccupancyUseId;
   ventilation: VentilationType;
   buildingStatus: BuildingStatus;
+  applyExistingWidthException?: boolean; // Excepción Art. 3.1.1 (0,96 m para 2 u.a.s.) solo si edificio existente e imposibilidad técnica de ampliar
+  existingWidthExceptionJustification?: string; // Justificación técnica y antigüedad de la edificación (Art. 3.1.1)
   floorLevel: FloorLevelType;
   buildingHeightM: number; // Altura total del edificio (m)
   upperFloorsCount: number; // Cantidad de pisos altos (sin contar piso bajo)
@@ -177,11 +179,14 @@ export type ConditionCode =
   | "E12"
   | "E13";
 
+export type ConditionComplianceStatus = "EXIGIBLE" | "CUMPLE";
+
 export interface ConditionDetail {
   code: ConditionCode;
   type: "SITUACION" | "CONSTRUCCION" | "EXTINCION";
   title: string;
   text: string;
+  complianceStatus: ConditionComplianceStatus;
   appliesContextually?: boolean;
   contextualNote?: string;
 }
@@ -229,6 +234,8 @@ export interface SectorCalculationResult {
   escapeFloorsCount: number;
   escapeAnalyzedAreaM2: number;
   buildingStatusLabel: string;
+  usesExistingWidthException: boolean;
+  existingWidthExceptionJustification?: string;
   floorLevelLabel: string;
   occupantsCount: number; // N
   occupantsAreDeclared: boolean;

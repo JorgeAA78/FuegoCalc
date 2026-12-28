@@ -11,10 +11,10 @@ const IRAM_NORMS = [
   "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Seguridad e Higiene en el Trabajo",
   "Decreto Nº 351/79 – Anexo VII, Capítulo 18 – Protección contra Incendios (Secciones 1 a 7)",
   "Decreto Nº 351/79 – Anexo VII, Capítulo 18, Sección 3 – Medios de Escape",
-  "Art. 3.1 – Factor de ocupación según uso del local",
-  "Art. 3.2.1 – Cantidad de medios de escape según número de ocupantes",
-  "Art. 3.2.2 – Distancias máximas y disposición de salidas",
-  "Art. 3.2.3 – Requisitos para escaleras y subsuelos",
+  "Art. 3.1.1 / 3.1.2 – Ancho mínimo de salida (criterio general 1,10 m) y factor de ocupación",
+  "Art. 3.1.3.1 / 3.1.3.2 – Número de medios de escape (1 salida hasta 3 u.a.s.; n/4 + 1 para n ≥ 4)",
+  "Art. 3.2.1 / 3.2.2 – Disposición de salidas y distancias máximas de recorrido",
+  "Art. 3.2.3 – Requisitos para pisos altos, escaleras y subsuelos",
   "IRAM 3523 – Extintores a base de polvo bajo presión, manuales",
   "IRAM 3550 – Extintores a base de polvo bajo presión, sobre ruedas",
   "IRAM 3509 – Extintores a base de CO₂, manuales",
@@ -341,10 +341,14 @@ export function ReportPreviewModal({
                 Los medios de escape son todas aquellas vías de circulación que permiten a los
                 ocupantes evacuar en forma segura hacia la vía pública o a un lugar seguro
                 (Decreto Nº 351/79, Anexo VII, Capítulo 18, Sección 3). El número de ocupantes (N)
-                se determina dividiendo la superficie por el factor de ocupación (Art. 3.1),
-                obteniéndose las unidades de ancho de salida (N/100, redondeando al entero superior
-                si la fracción ≥ 0,5; mínimo 2 u.a.s.), el ancho mínimo y la cantidad de medios de
-                escape conforme al Art. 3.1.3 y 3.2.1.
+                se determina dividiendo la superficie por el factor de ocupación (Art. 3.1.2),
+                obteniéndose las unidades de ancho de salida (n = N/100, redondeando al entero
+                superior si la fracción ≥ 0,5; mínimo 2 u.a.s.) y el ancho mínimo de salida
+                (criterio general 1,10 m para 2 u.a.s., admitiéndose 0,96 m únicamente como
+                excepción reglamentaria del Art. 3.1.1 en edificios existentes con imposibilidad
+                técnica justificada de ampliación). La cantidad de medios de escape responde al
+                Art. 3.1.3.1 (1 salida hasta 3 u.a.s., salvo exigencia de situación del Art. 3.2)
+                y al Art. 3.1.3.2 (expresión n/4 + 1 con redondeo para 4 o más u.a.s.).
               </p>
             </div>
 
@@ -571,12 +575,30 @@ export function ReportPreviewModal({
                                   : "Extinción"}
                               </td>
                               <td className={cn("p-1.5", locked && "italic text-slate-400 select-none")}>
-                                {locked
-                                  ? "Texto reglamentario completo disponible al desbloquear este estudio."
-                                  : c.text}
+                                {locked ? (
+                                  "Texto reglamentario completo disponible al desbloquear este estudio."
+                                ) : (
+                                  <>
+                                    <div>{c.text}</div>
+                                    {c.contextualNote && (
+                                      <div className="mt-0.5 text-[10px] font-medium text-slate-600">
+                                        Observación: {c.contextualNote}
+                                      </div>
+                                    )}
+                                  </>
+                                )}
                               </td>
-                              <td className="p-1.5 text-center font-bold">
-                                {c.appliesContextually ? "APLICA" : "NO APLICA"}
+                              <td
+                                className={cn(
+                                  "p-1.5 text-center font-bold whitespace-nowrap",
+                                  c.complianceStatus === "EXIGIBLE"
+                                    ? "text-orange-700"
+                                    : "text-emerald-700"
+                                )}
+                              >
+                                {c.complianceStatus === "EXIGIBLE"
+                                  ? "APLICA · EXIGIBLE"
+                                  : "APLICA · CUMPLE"}
                               </td>
                             </tr>
                           );
@@ -698,13 +720,41 @@ export function ReportPreviewModal({
                   {results.map((r) => (
                     <tr key={`conc-esc-${r.sectorId}`} className="border border-slate-300">
                       <td className="p-2 font-bold border-r border-slate-300 w-1/2">
-                        Medios de escape — {r.sectorName} (Art. 3.2.1)
+                        Medios de escape — {r.sectorName} (Art. 3.1.3 / 3.2.1)
                       </td>
                       <td className="p-2 text-center font-bold">
                         {r.minExitCount} medio(s) · Ancho mínimo: {formatNumber(r.minExitWidthMeters, 2)} m
                       </td>
                     </tr>
                   ))}
+                  {results.flatMap((r) => {
+                    const fmt = (
+                      items: SectorCalculationResult["specificConditions"]["situacion"]
+                    ) => {
+                      if (items.length === 0) return null;
+                      const ex = items.filter((c) => c.complianceStatus === "EXIGIBLE").map((c) => c.code);
+                      const cu = items.filter((c) => c.complianceStatus === "CUMPLE").map((c) => c.code);
+                      return [
+                        ex.length ? `${ex.join(", ")} (Exigible)` : "",
+                        cu.length ? `${cu.join(", ")} (Cumple)` : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ");
+                    };
+                    const rows: Array<{ key: string; label: string; value: string }> = [];
+                    const s = fmt(r.specificConditions.situacion);
+                    const c = fmt(r.specificConditions.construccion);
+                    const e = fmt(r.specificConditions.extincion);
+                    if (s) rows.push({ key: `s-${r.sectorId}`, label: `Condiciones de Situación (S) — ${r.sectorName}`, value: s });
+                    if (c) rows.push({ key: `c-${r.sectorId}`, label: `Condiciones de Construcción (C) — ${r.sectorName}`, value: c });
+                    if (e) rows.push({ key: `e-${r.sectorId}`, label: `Condiciones de Extinción (E) — ${r.sectorName}`, value: e });
+                    return rows.map((row) => (
+                      <tr key={row.key} className="border border-slate-300">
+                        <td className="p-2 font-bold border-r border-slate-300 w-1/2">{row.label}</td>
+                        <td className="p-2 text-center font-bold">{row.value}</td>
+                      </tr>
+                    ));
+                  })}
                 </tbody>
               </table>
             </div>

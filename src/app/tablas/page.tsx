@@ -232,8 +232,8 @@ export default function TablasPage() {
             <thead>
               <tr className="bg-slate-800 text-white">
                 <th className="p-2 border border-slate-700">Unidades</th>
-                <th className="p-2 border border-slate-700 text-center">Edif. Nuevos</th>
-                <th className="p-2 border border-slate-700 text-center">Existentes</th>
+                <th className="p-2 border border-slate-700 text-center">Criterio General</th>
+                <th className="p-2 border border-slate-700 text-center">Existentes (Excepción*)</th>
               </tr>
             </thead>
             <tbody>
@@ -251,7 +251,7 @@ export default function TablasPage() {
             </tbody>
           </table>
           <p className="mt-3 text-[11px] text-slate-500">
-            Fórmula: n = N / 100 (fracciones &gt;= 0,5 redondean por exceso; mínimo 2 u.a.s.). Si n &gt;= 4, salidas = n/4 + 1.
+            Fórmula: n = N / 100 (fracciones &gt;= 0,5 redondean por exceso; mínimo 2 u.a.s.). Hasta 3 u.a.s.: 1 salida (3.1.3.1); desde 4 u.a.s.: n/4 + 1 (3.1.3.2). *Excepción Art. 3.1.1 aplicable solo en edificios existentes verificando antigüedad e imposibilidad técnica de ampliación.
           </p>
         </section>
       </div>

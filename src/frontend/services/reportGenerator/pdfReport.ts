@@ -15,14 +15,14 @@ const IRAM_AND_LEGAL_NORMS = [
   "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Seguridad e Higiene en el Trabajo",
   "Decreto Nº 351/79 – Anexo VII, Capítulo 18 – Protección contra Incendios (Secciones 1 a 7)",
   "Decreto Nº 351/79 – Anexo VII, Capítulo 18, Sección 3 – Medios de Escape",
-  "Art. 3.1 – Factor de ocupación según uso del local",
-  "Art. 3.2.1 – Cantidad de medios de escape según número de ocupantes",
-  "Art. 3.2.2 – Distancias máximas y disposición de salidas",
-  "Art. 3.2.3 – Requisitos para escaleras y subsuelos",
+  "Art. 3.1.1 / 3.1.2 – Ancho mínimo de salida (criterio general 1,10 m) y factor de ocupación",
+  "Art. 3.1.3.1 / 3.1.3.2 – Número de medios de escape (1 salida hasta 3 u.a.s.; n/4 + 1 para n >= 4)",
+  "Art. 3.2.1 / 3.2.2 – Disposición de salidas y distancias máximas de recorrido",
+  "Art. 3.2.3 – Requisitos para pisos altos, escaleras y subsuelos",
   "IRAM 3523 – Extintores a base de polvo bajo presión, manuales",
   "IRAM 3550 – Extintores a base de polvo bajo presión, sobre ruedas",
-  "IRAM 3509 – Extintores a base de CO₂, manuales",
-  "IRAM 3565 – Extintores a base de CO₂, sobre ruedas",
+  "IRAM 3509 – Extintores a base de CO2, manuales",
+  "IRAM 3565 – Extintores a base de CO2, sobre ruedas",
   "IRAM 3525 – Extintores a base de agua bajo presión, manuales",
   "IRAM 3542 – Ensayo de Potencial extintor clase A",
   "IRAM 3543 – Ensayo de Potencial extintor clase B",
@@ -341,7 +341,7 @@ export function generatePdfReport({
   const intro1 =
     "La carga de fuego se define como el peso en madera por unidad de superficie (kg/m²) capaz de desarrollar una cantidad de calor equivalente a la de los materiales contenidos en el sector de incendio, adoptando como patrón madera con poder calorífico inferior de 18,41 MJ/kg (4.400 kcal/kg). Los combustibles líquidos o gaseosos en tuberías, recipientes o depósitos se consideran uniformemente repartidos sobre la superficie del sector.";
   const intro2 =
-    "Los medios de escape son todas aquellas vías de circulación que permiten a los ocupantes evacuar en forma segura hacia la vía pública o a un lugar seguro en caso de siniestro (Anexo VII, Cap. 18, Sección 3). El número de ocupantes (N) se determina dividiendo la superficie por el factor de ocupación (Art. 3.1). A partir de N se calculan las unidades de ancho de salida (N/100, redondeando al entero superior cuando la fracción >= 0,5; mínimo 2 u.a.s.), el ancho mínimo de cada salida y la cantidad de medios de escape (Art. 3.1.3 y 3.2.1: 1 salida cada 4 unidades de ancho, mínimo 2 salidas para más de 300 ocupantes).";
+    "Los medios de escape son todas aquellas vías de circulación que permiten a los ocupantes evacuar en forma segura hacia la vía pública o a un lugar seguro en caso de siniestro (Anexo VII, Cap. 18, Sección 3). El número de ocupantes (N) se determina dividiendo la superficie por el factor de ocupación (Art. 3.1.2). A partir de N se calculan las unidades de ancho de salida (n = N/100, redondeando al entero superior cuando la fracción >= 0,5; mínimo 2 u.a.s.) y el ancho mínimo de salida (criterio general 1,10 m para 2 u.a.s., admitiéndose 0,96 m únicamente como excepción reglamentaria del Art. 3.1.1 en edificios existentes con imposibilidad técnica justificada de ampliación). La cantidad de medios de escape se determina según el Art. 3.1.3.1 (1 salida hasta 3 u.a.s., salvo exigencia de situación del Art. 3.2) y el Art. 3.1.3.2 (expresión n/4 + 1 con redondeo para 4 o más u.a.s.).";
 
   const i1 = doc.splitTextToSize(intro1, contentWidth);
   doc.text(i1, margin, y);
@@ -464,9 +464,9 @@ export function generatePdfReport({
     doc.text(
       `Uso: ${res.protectionUseLabel} | ${res.dominantRiskLabel} | ${res.fireResistanceTableUsed}`,
       margin,
-      y - 1
+      y + 1
     );
-    y += 3;
+    y += 6;
 
     // A) Inventario de Materiales y Carga de Fuego
     doc.setFont("helvetica", "bold");
@@ -639,7 +639,7 @@ export function generatePdfReport({
         ? "Construcción"
         : "Extinción",
       `${c.text}${c.contextualNote ? `\nObservación: ${c.contextualNote}` : ""}`,
-      c.appliesContextually ? "APLICA" : "NO APLICA",
+      c.complianceStatus === "EXIGIBLE" ? "APLICA · EXIGIBLE" : "APLICA · CUMPLE",
     ]);
 
     if (res.flammableDepositRuleApplies) {
@@ -647,7 +647,7 @@ export function generatePdfReport({
         "INFL.",
         "Extinción",
         "Cumplirá lo indicado en la reglamentación específica de Depósito de Inflamables (Riesgo 2).",
-        "APLICA",
+        "APLICA · EXIGIBLE",
       ]);
     }
 
@@ -659,8 +659,18 @@ export function generatePdfReport({
       bodyStyles: { fontSize: 7.3 },
       columnStyles: {
         0: { cellWidth: 14, fontStyle: "bold", halign: "center" },
-        1: { cellWidth: 24 },
-        3: { cellWidth: 22, fontStyle: "bold", halign: "center" },
+        1: { cellWidth: 23 },
+        3: { cellWidth: 28, fontStyle: "bold", halign: "center" },
+      },
+      didParseCell: (hookData) => {
+        if (hookData.section === "body" && hookData.column.index === 3) {
+          const text = String(hookData.cell.raw ?? "");
+          if (text.includes("CUMPLE")) {
+            hookData.cell.styles.textColor = [5, 122, 85];
+          } else if (text.includes("EXIGIBLE")) {
+            hookData.cell.styles.textColor = [194, 65, 12];
+          }
+        }
       },
       head: [["Cód.", "Tipo", "Descripción normativa (Decreto 351/79)", "Estado"]],
       body:
@@ -791,28 +801,34 @@ export function generatePdfReport({
       extStatus,
     ]);
     conclusionRows.push([
-      `Medios de escape — ${r.sectorName} (Art. 3.2.1)`,
+      `Medios de escape — ${r.sectorName} (Art. 3.1.3 / 3.2.1)`,
       `${r.minExitCount} medio(s) · Ancho mínimo: ${formatNumber(r.minExitWidthMeters, 2)} m`,
     ]);
 
-    const sCodes = r.specificConditions.situacion
-      .filter((c) => c.appliesContextually)
-      .map((c) => c.code);
-    const cCodes = r.specificConditions.construccion
-      .filter((c) => c.appliesContextually)
-      .map((c) => c.code);
-    const eCodes = r.specificConditions.extincion
-      .filter((c) => c.appliesContextually)
-      .map((c) => c.code);
+    const formatCondSummary = (
+      items: SectorCalculationResult["specificConditions"]["situacion"]
+    ): string | null => {
+      if (items.length === 0) return null;
+      const exigibles = items.filter((c) => c.complianceStatus === "EXIGIBLE").map((c) => c.code);
+      const cumplen = items.filter((c) => c.complianceStatus === "CUMPLE").map((c) => c.code);
+      const parts: string[] = [];
+      if (exigibles.length) parts.push(`${exigibles.join(", ")} (Exigible)`);
+      if (cumplen.length) parts.push(`${cumplen.join(", ")} (Cumple)`);
+      return parts.join(" · ");
+    };
 
-    if (sCodes.length) {
-      conclusionRows.push([`Condiciones de Situación (S) — ${r.sectorName}`, `${sCodes.join(", ")} — APLICA`]);
+    const sSum = formatCondSummary(r.specificConditions.situacion);
+    const cSum = formatCondSummary(r.specificConditions.construccion);
+    const eSum = formatCondSummary(r.specificConditions.extincion);
+
+    if (sSum) {
+      conclusionRows.push([`Condiciones de Situación (S) — ${r.sectorName}`, sSum]);
     }
-    if (cCodes.length) {
-      conclusionRows.push([`Condiciones de Construcción (C) — ${r.sectorName}`, `${cCodes.join(", ")} — APLICA`]);
+    if (cSum) {
+      conclusionRows.push([`Condiciones de Construcción (C) — ${r.sectorName}`, cSum]);
     }
-    if (eCodes.length) {
-      conclusionRows.push([`Condiciones de Extinción (E) — ${r.sectorName}`, `${eCodes.join(", ")} — APLICA`]);
+    if (eSum) {
+      conclusionRows.push([`Condiciones de Extinción (E) — ${r.sectorName}`, eSum]);
     }
   });
 
