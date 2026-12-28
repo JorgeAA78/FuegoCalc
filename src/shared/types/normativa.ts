@@ -90,6 +90,8 @@ export interface SectorInput {
   name: string;
   areaM2: number; // Superficie del sector de incendio (m2)
   floorAreaM2?: number; // Superficie de piso para factor de ocupación (si difiere del área)
+  escapeFloorsCount?: number; // Cantidad de pisos de la zona para medios de escape (default 1)
+  customOccupancyFactorX?: number; // Factor de ocupación manual opcional (m2/persona)
   predominantActivity: PredominantActivity;
   protectionUse: ProtectionUseId;
   occupancyUse: OccupancyUseId;
@@ -222,8 +224,14 @@ export interface SectorCalculationResult {
 
   // 3. Medios de Escape y Factor de Ocupación (Sección 3)
   occupancyFactorX: number;
+  occupancyFactorIsManual: boolean;
   occupancyUseLabel: string;
+  escapeFloorsCount: number;
+  escapeAnalyzedAreaM2: number;
+  buildingStatusLabel: string;
+  floorLevelLabel: string;
   occupantsCount: number; // N
+  occupantsAreDeclared: boolean;
   occupantsDoubledByBasement: boolean;
   exitWidthUnitsRaw: number; // N / 100
   exitWidthUnitsRequired: number; // n (mínimo 2)
@@ -231,6 +239,7 @@ export interface SectorCalculationResult {
   minExitCount: number;
   maxAllowedTravelDistanceM: number;
   travelDistanceCompliant: boolean | null;
+  escapeNotes: string[];
 
   // 4. Potencial Extintor y Dotación (Sección 4 y 7.1.1)
   potentialClassA: string;

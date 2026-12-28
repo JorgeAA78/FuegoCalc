@@ -19,9 +19,13 @@ import { formatInteger, formatNumber, mjToKcal } from "@/shared/utils/formatters
 import { WOOD_CALORIFIC_VALUE_MJ_KG } from "@/shared/data/normativeTables";
 
 const IRAM_AND_LEGAL_NORMS = [
-  "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Higiene y Seguridad en el Trabajo",
+  "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Seguridad e Higiene en el Trabajo",
   "Decreto Nº 351/79 – Anexo VII, Capítulo 18 – Protección contra Incendios (Secciones 1 a 7)",
-  "Art. 3.1 / 3.2.1 / 3.2.2 / 3.2.3 – Factor de ocupación, medios de escape, distancias y escaleras",
+  "Decreto Nº 351/79 – Anexo VII, Capítulo 18, Sección 3 – Medios de Escape",
+  "Art. 3.1 – Factor de ocupación según uso del local",
+  "Art. 3.2.1 – Cantidad de medios de escape según número de ocupantes",
+  "Art. 3.2.2 – Distancias máximas y disposición de salidas",
+  "Art. 3.2.3 – Requisitos para escaleras y subsuelos",
   "IRAM 3523 – Extintores a base de polvo bajo presión, manuales",
   "IRAM 3550 – Extintores a base de polvo bajo presión, sobre ruedas",
   "IRAM 3509 – Extintores a base de CO₂, manuales",
@@ -250,10 +254,20 @@ export async function generateWordReport(
       children: [new TextRun({ text: "INTRODUCCIÓN", font: "Calibri" })],
     }),
     new Paragraph({
+      spacing: { after: 100 },
+      children: [
+        new TextRun({
+          text: "La carga de fuego se define como el peso en madera por unidad de superficie (kg/m²) capaz de desarrollar una cantidad de calor equivalente a la de los materiales contenidos en el sector de incendio (patrón madera: 18,41 MJ/kg = 4.400 kcal/kg).",
+          font: "Calibri",
+          size: 20,
+        }),
+      ],
+    }),
+    new Paragraph({
       spacing: { after: 140 },
       children: [
         new TextRun({
-          text: "La carga de fuego se define como el peso en madera por unidad de superficie (kg/m²) capaz de desarrollar una cantidad de calor equivalente a la de los materiales contenidos en el sector de incendio (patrón madera: 18,41 MJ/kg = 4.400 kcal/kg). Los medios de escape constituyen las vías que garantizan una evacuación rápida y segura calculadas mediante el factor de ocupación (Art. 3.1.2) y las unidades de ancho de salida (n = N/100).",
+          text: "Los medios de escape son todas aquellas vías de circulación que permiten a los ocupantes evacuar en forma segura hacia la vía pública o a un lugar seguro en caso de siniestro (Decreto Nº 351/79, Anexo VII, Capítulo 18, Sección 3). El número de ocupantes (N) se determina dividiendo la superficie del local por el factor de ocupación (Art. 3.1). A partir de N se calculan las unidades de ancho de salida (N/100, redondeando al entero superior cuando la fracción ≥ 0,5; mínimo 2 u.a.s.), el ancho mínimo de cada salida y la cantidad de medios de escape (Art. 3.1.3 / 3.2.1: 1 salida cada 4 unidades de ancho, mínimo 2 salidas para más de 300 ocupantes).",
           font: "Calibri",
           size: 20,
         }),
@@ -349,19 +363,55 @@ export async function generateWordReport(
       new Paragraph({
         heading: HeadingLevel.HEADING_3,
         spacing: { before: 140, after: 80 },
-        children: [new TextRun({ text: "Medios de Escape (Sección 3)", font: "Calibri" })],
+        children: [
+          new TextRun({
+            text: `Medios de Escape — Zona ${index + 1}: ${res.sectorName} (${formatNumber(res.floorAreaM2, 0)} m²${res.escapeFloorsCount > 1 ? ` · ${res.escapeFloorsCount} pisos` : ""})`,
+            font: "Calibri",
+          }),
+        ],
       }),
       makeSimpleTable(
-        ["Parámetro", "Valor determinado"],
+        ["Parámetro", "Valor"],
         [
-          ["Uso del local (Art. 3.1.2)", res.occupancyUseLabel],
-          ["Factor de ocupación (X)", `${res.occupancyFactorX} m²/persona`],
-          ["Ocupantes calculados (N)", `${res.occupantsCount} persona(s)`],
-          ["Unidades de ancho de salida (n)", `${res.exitWidthUnitsRequired} u.a.s.`],
-          ["Ancho mínimo requerido (Art. 3.1.1)", `${formatNumber(res.minExitWidthMeters, 2)} m`],
-          ["Medios de escape requeridos", `${res.minExitCount} salida(s)`],
-          ["Distancia máxima permitida", `${res.maxAllowedTravelDistanceM} m`],
+          ["Uso del local", res.occupancyUseLabel],
+          [
+            "Factor de ocupación",
+            `${res.occupancyFactorX} m²/persona ${res.occupancyFactorIsManual ? "(manual)" : "(tabla Art. 3.1)"}`,
+          ],
+          [
+            "Superficie analizada",
+            res.escapeFloorsCount > 1
+              ? `${formatNumber(res.escapeAnalyzedAreaM2, 0)} m² (${formatNumber(res.floorAreaM2, 0)} m² × ${res.escapeFloorsCount} pisos)`
+              : `${formatNumber(res.escapeAnalyzedAreaM2, 0)} m²`,
+          ],
+          ["Tipo de edificio", `${res.buildingStatusLabel} · ${res.floorLevelLabel}`],
+          [
+            "Ocupantes calculados (N)",
+            res.occupantsAreDeclared
+              ? `${res.occupantsCount} (declarados)`
+              : res.occupantsDoubledByBasement
+              ? `${res.occupantsCount} (duplicado en 2º subsuelo)`
+              : `${res.occupantsCount}`,
+          ],
+          ["Unidades de ancho de salida", `${res.exitWidthUnitsRequired}`],
+          ["Ancho mínimo requerido", `${formatNumber(res.minExitWidthMeters, 2)} m`],
+          ["Medios de escape requeridos", `${res.minExitCount}`],
         ]
+      ),
+      ...res.escapeNotes.map(
+        (note) =>
+          new Paragraph({
+            spacing: { before: 40, after: 40 },
+            shading: { type: ShadingType.SOLID, color: "FEFCE8", fill: "FEFCE8" },
+            children: [
+              new TextRun({
+                text: `⚠ ${note}`,
+                color: "92400E",
+                font: "Calibri",
+                size: 18,
+              }),
+            ],
+          })
       )
     );
 
@@ -408,38 +458,46 @@ export async function generateWordReport(
 
     conclusionRows.push([`Cantidad de extintores — ${r.sectorName} (Art. 7.1.1)`, extLabel]);
     conclusionRows.push([
-      `Medios de escape — ${r.sectorName} (Art. 3.1 / 3.2)`,
+      `Medios de escape — ${r.sectorName} (Art. 3.2.1)`,
       `${r.minExitCount} medio(s) · Ancho mínimo: ${formatNumber(r.minExitWidthMeters, 2)} m`,
     ]);
   });
+
+  const escapeSummaryNarrative = results
+    .map(
+      (r) =>
+        `El sector ${r.sectorName} requiere ${r.minExitCount} medio(s) de escape con un ancho mínimo de ${formatNumber(r.minExitWidthMeters, 2)} m (${r.occupantsCount} ocupantes, ${r.exitWidthUnitsRequired} unidades de ancho).`
+    )
+    .join(" ");
 
   children.push(
     new Paragraph({ children: [new PageBreak()] }),
     new Paragraph({
       heading: HeadingLevel.HEADING_2,
       spacing: { before: 80, after: 100 },
-      children: [new TextRun({ text: "RESULTADOS CONSOLIDADOS Y CONCLUSIONES", font: "Calibri" })],
+      children: [new TextRun({ text: "RESULTADOS DEL ESTUDIO", font: "Calibri" })],
+    }),
+    new Paragraph({
+      heading: HeadingLevel.HEADING_3,
+      spacing: { before: 60, after: 60 },
+      children: [new TextRun({ text: "Carga de Fuego y Extintores", font: "Calibri" })],
     }),
     makeSimpleTable(
-      ["Sector", "m²", "Qf (kg/m²)", "F", "Ocupantes (N)", "Ancho mín.", "Salidas", "Potencial A / B", "Mataf."],
+      ["Sector", "m²", "Qf (kg/m²)", "Tramo", "F", "Potencial A / B", "Mataf. req."],
       [
         ...results.map((r) => [
           r.sectorName,
           formatNumber(r.areaM2, 0),
           formatNumber(r.fireLoadKgM2, 2),
+          r.fireLoadRangeLabel,
           r.fireResistance,
-          `${r.occupantsCount}`,
-          `${formatNumber(r.minExitWidthMeters, 2)} m`,
-          `${r.minExitCount}`,
           `${r.potentialClassA} / ${r.potentialClassB}`,
           `${r.minExtinguishersByArea}`,
         ]),
         [
-          "TOTALES",
+          "TOTAL MATAFUEGOS REQUERIDOS",
           formatNumber(totalArea, 0),
           "—",
-          "—",
-          `${totalOccupants}`,
           "—",
           "—",
           "—",
@@ -449,10 +507,38 @@ export async function generateWordReport(
     ),
     new Paragraph({
       heading: HeadingLevel.HEADING_3,
+      spacing: { before: 160, after: 60 },
+      children: [new TextRun({ text: "Medios de Escape (Sección 3)", font: "Calibri" })],
+    }),
+    makeSimpleTable(
+      ["Zona / Sector", "Ocupantes (N)", "Unidades ancho", "Ancho mínimo", "Medios de escape"],
+      [
+        ...results.map((r) => [
+          r.sectorName,
+          `${r.occupantsCount}`,
+          `${r.exitWidthUnitsRequired}`,
+          `${formatNumber(r.minExitWidthMeters, 2)} m`,
+          `${r.minExitCount}`,
+        ]),
+        ["TOTAL OCUPANTES", `${totalOccupants}`, "—", "—", "—"],
+      ]
+    ),
+    new Paragraph({
+      heading: HeadingLevel.HEADING_2,
       spacing: { before: 200, after: 80 },
-      children: [new TextRun({ text: "Conclusiones", font: "Calibri" })],
+      children: [new TextRun({ text: "CONCLUSIONES", font: "Calibri" })],
     }),
     makeSimpleTable(["Ítem verificado", "Resultado / Cumplimiento"], conclusionRows),
+    new Paragraph({
+      spacing: { before: 140, after: 80 },
+      children: [
+        new TextRun({
+          text: `El estudio comprende ${results.length} zona(s)/sector(es) con un total de ${totalOccupants} ocupante(s) y ${totalExtinguishers} matafuego(s) requeridos. ${escapeSummaryNarrative}`,
+          font: "Calibri",
+          size: 19,
+        }),
+      ],
+    }),
     new Paragraph({
       spacing: { before: 160, after: 120 },
       children: [

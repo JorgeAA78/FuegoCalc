@@ -12,9 +12,13 @@ interface PdfReportOptions {
 }
 
 const IRAM_AND_LEGAL_NORMS = [
-  "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Higiene y Seguridad en el Trabajo",
+  "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Seguridad e Higiene en el Trabajo",
   "Decreto Nº 351/79 – Anexo VII, Capítulo 18 – Protección contra Incendios (Secciones 1 a 7)",
-  "Art. 3.1 / 3.2.1 / 3.2.2 / 3.2.3 – Factor de ocupación, medios de escape, distancias y escaleras",
+  "Decreto Nº 351/79 – Anexo VII, Capítulo 18, Sección 3 – Medios de Escape",
+  "Art. 3.1 – Factor de ocupación según uso del local",
+  "Art. 3.2.1 – Cantidad de medios de escape según número de ocupantes",
+  "Art. 3.2.2 – Distancias máximas y disposición de salidas",
+  "Art. 3.2.3 – Requisitos para escaleras y subsuelos",
   "IRAM 3523 – Extintores a base de polvo bajo presión, manuales",
   "IRAM 3550 – Extintores a base de polvo bajo presión, sobre ruedas",
   "IRAM 3509 – Extintores a base de CO₂, manuales",
@@ -337,7 +341,7 @@ export function generatePdfReport({
   const intro1 =
     "La carga de fuego se define como el peso en madera por unidad de superficie (kg/m²) capaz de desarrollar una cantidad de calor equivalente a la de los materiales contenidos en el sector de incendio, adoptando como patrón madera con poder calorífico inferior de 18,41 MJ/kg (4.400 kcal/kg). Los combustibles líquidos o gaseosos en tuberías, recipientes o depósitos se consideran uniformemente repartidos sobre la superficie del sector.";
   const intro2 =
-    "Asimismo, los medios de escape constituyen la línea natural de tránsito que garantiza una evacuación rápida y segura hacia la vía pública o lugar seguro. El número de ocupantes (N) se determina según el factor de ocupación (Art. 3.1.2), obteniéndose las unidades de ancho de salida (n = N/100, mínimo 2 u.a.s.), el ancho mínimo en metros y la cantidad de salidas independientes (Art. 3.1.3 y 3.2).";
+    "Los medios de escape son todas aquellas vías de circulación que permiten a los ocupantes evacuar en forma segura hacia la vía pública o a un lugar seguro en caso de siniestro (Anexo VII, Cap. 18, Sección 3). El número de ocupantes (N) se determina dividiendo la superficie por el factor de ocupación (Art. 3.1). A partir de N se calculan las unidades de ancho de salida (N/100, redondeando al entero superior cuando la fracción >= 0,5; mínimo 2 u.a.s.), el ancho mínimo de cada salida y la cantidad de medios de escape (Art. 3.1.3 y 3.2.1: 1 salida cada 4 unidades de ancho, mínimo 2 salidas para más de 300 ocupantes).";
 
   const i1 = doc.splitTextToSize(intro1, contentWidth);
   doc.text(i1, margin, y);
@@ -540,43 +544,74 @@ export function generatePdfReport({
 
     y = getLastTableY(doc, y + 18) + 6;
 
-    // B) Medios de Escape del Sector (Sección 3)
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(15, 23, 42);
-    doc.text("B. Medios de Escape y Factor de Ocupación (Anexo VII, Sección 3)", margin, y);
-    y += 2.5;
+    // B) Medios de Escape del Sector (Sección 3 — formato ficha por zona)
+    if (y > pageHeight - 85) {
+      doc.addPage();
+      y = 18;
+    }
+
+    const escapeBarTitle = `B. MEDIOS DE ESCAPE — ZONA ${idx + 1}: ${res.sectorName.toUpperCase()} (${formatNumber(res.floorAreaM2, 0)} m²${res.escapeFloorsCount > 1 ? ` · ${res.escapeFloorsCount} pisos` : ""})`;
+    y = drawSectionBar(doc, escapeBarTitle, margin, y, contentWidth);
+
+    const escapeSurfaceText =
+      res.escapeFloorsCount > 1
+        ? `${formatNumber(res.escapeAnalyzedAreaM2, 0)} m² (${formatNumber(res.floorAreaM2, 0)} m² x ${res.escapeFloorsCount} pisos)`
+        : `${formatNumber(res.escapeAnalyzedAreaM2, 0)} m²`;
+
+    const occupantsText = res.occupantsAreDeclared
+      ? `${res.occupantsCount} (declarados)`
+      : res.occupantsDoubledByBasement
+      ? `${res.occupantsCount} (duplicado en 2º subsuelo)`
+      : `${res.occupantsCount}`;
+
+    const escapeBodyRows: Array<
+      | [string, string]
+      | [{ content: string; colSpan: number; styles: Record<string, unknown> }]
+    > = [
+      ["Uso del local", res.occupancyUseLabel],
+      [
+        "Factor de ocupación",
+        `${res.occupancyFactorX} m²/persona ${res.occupancyFactorIsManual ? "(manual)" : "(tabla Art. 3.1)"}`,
+      ],
+      ["Superficie analizada", escapeSurfaceText],
+      ["Tipo de edificio", `${res.buildingStatusLabel} · ${res.floorLevelLabel}`],
+      ["Ocupantes calculados (N)", occupantsText],
+      ["Unidades de ancho de salida", `${res.exitWidthUnitsRequired}`],
+      ["Ancho mínimo requerido", `${formatNumber(res.minExitWidthMeters, 2)} m`],
+      ["Medios de escape requeridos", `${res.minExitCount}`],
+      ...res.escapeNotes.map((note): [{ content: string; colSpan: number; styles: Record<string, unknown> }] => [
+        {
+          content: `ATENCIÓN: ${note}`,
+          colSpan: 2,
+          styles: {
+            fillColor: [254, 252, 232],
+            textColor: [146, 64, 14],
+            fontStyle: "normal",
+            fontSize: 7.4,
+          },
+        },
+      ]),
+    ];
 
     autoTable(doc, {
-      startY: y,
+      startY: y - 2,
       margin: { left: margin, right: margin },
       theme: "grid",
-      headStyles: { fillColor: [30, 41, 59], fontSize: 7.5 },
-      bodyStyles: { fontSize: 7.8 },
-      columnStyles: { 0: { fontStyle: "bold", cellWidth: 68 } },
-      head: [["Parámetro (Sección 3 — Dec. 351/79)", "Valor determinado"]],
-      body: [
-        ["Uso del local (Art. 3.1.2)", res.occupancyUseLabel],
-        ["Factor de ocupación (X)", `${res.occupancyFactorX} m²/persona`],
-        ["Superficie de piso analizada", `${formatNumber(res.floorAreaM2, 1)} m²`],
-        [
-          "Ocupantes calculados (N)",
-          `${res.occupantsCount} persona(s)${res.occupantsDoubledByBasement ? " (duplicado en 2º subsuelo o inferior)" : ""}`,
-        ],
-        [
-          "Unidades de ancho de salida (n = N/100)",
-          `${res.exitWidthUnitsRequired} u.a.s. (cálculo directo: ${res.exitWidthUnitsRaw})`,
-        ],
-        ["Ancho mínimo requerido (Art. 3.1.1)", `${formatNumber(res.minExitWidthMeters, 2)} m`],
-        ["Medios de escape requeridos (Art. 3.1.3 / 3.2)", `${res.minExitCount} salida(s)`],
-        [
-          "Distancia máxima reglamentaria a salida",
-          `${res.maxAllowedTravelDistanceM} m (Art. 3.2.2 / 3.2.3.2)`,
-        ],
-      ],
+      headStyles: { fillColor: [248, 250, 252], textColor: [30, 41, 59], fontSize: 7.8, lineColor: [203, 213, 225] },
+      bodyStyles: { fontSize: 7.9, textColor: [15, 23, 42], lineColor: [203, 213, 225] },
+      columnStyles: {
+        0: { cellWidth: 68 },
+      },
+      didParseCell: (hookData) => {
+        if (hookData.section === "body" && hookData.row.index >= 4 && hookData.row.index <= 7) {
+          hookData.cell.styles.fontStyle = "bold";
+        }
+      },
+      head: [["Parámetro", "Valor"]],
+      body: escapeBodyRows,
     });
 
-    y = getLastTableY(doc, y + 40) + 6;
+    y = getLastTableY(doc, y + 50) + 6;
 
     // C) Condiciones Específicas S / C / E
     if (y > pageHeight - 65) {
@@ -756,8 +791,8 @@ export function generatePdfReport({
       extStatus,
     ]);
     conclusionRows.push([
-      `Medios de escape — ${r.sectorName} (Art. 3.1 / 3.2)`,
-      `${r.minExitCount} medio(s) · Ancho mínimo: ${formatNumber(r.minExitWidthMeters, 2)} m (${r.occupantsCount} ocup.)`,
+      `Medios de escape — ${r.sectorName} (Art. 3.2.1)`,
+      `${r.minExitCount} medio(s) · Ancho mínimo: ${formatNumber(r.minExitWidthMeters, 2)} m`,
     ]);
 
     const sCodes = r.specificConditions.situacion
@@ -798,7 +833,14 @@ export function generatePdfReport({
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(30, 41, 59);
-  const summaryNarrative = `El estudio comprende ${results.length} sector(es) con una superficie analizada de ${formatNumber(totalAnalyzedArea, 1)} m², un total de ${totalOccupants} ocupante(s) y una dotación mínima de ${totalExtinguishers} matafuego(s) acorde a las clases de fuego y potenciales determinados por el Decreto Nº 351/79.`;
+  const escapePerSectorNarrative = results
+    .map(
+      (r) =>
+        `El sector ${r.sectorName} requiere ${r.minExitCount} medio(s) de escape con un ancho mínimo de ${formatNumber(r.minExitWidthMeters, 2)} m (${r.occupantsCount} ocupantes, ${r.exitWidthUnitsRequired} unidades de ancho).`
+    )
+    .join(" ");
+
+  const summaryNarrative = `El estudio comprende ${results.length} zona(s)/sector(es) con una superficie analizada de ${formatNumber(totalAnalyzedArea, 1)} m², un total de ${totalOccupants} ocupante(s) y una dotación mínima de ${totalExtinguishers} matafuego(s). ${escapePerSectorNarrative}`;
   const sumLines = doc.splitTextToSize(summaryNarrative, contentWidth);
   doc.text(sumLines, margin, y);
   y += sumLines.length * 4.2 + 4;

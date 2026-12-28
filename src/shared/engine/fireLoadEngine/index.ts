@@ -63,6 +63,21 @@ function isBasement(floorLevel: SectorInput["floorLevel"]): boolean {
   );
 }
 
+function getFloorLevelLabel(floorLevel: SectorInput["floorLevel"]): string {
+  switch (floorLevel) {
+    case "PISO_BAJO":
+      return "Planta Baja";
+    case "PISO_ALTO":
+      return "Piso Alto";
+    case "PRIMER_SUBSUELO":
+      return "1° Subsuelo";
+    case "SEGUNDO_SUBSUELO_O_INFERIOR":
+      return "Subsuelo inferior al 1°";
+    case "AIRE_LIBRE":
+      return "Al Aire Libre";
+  }
+}
+
 function evaluateConditionContext(
   code: ConditionCode,
   input: SectorInput,
@@ -319,21 +334,35 @@ export function calculateSector(input: SectorInput): SectorCalculationResult {
   // 3. FACTOR DE OCUPACIÓN Y MEDIOS DE ESCAPE (Sección 3)
   // =========================================================================
   const occupancyEntry = OCCUPANCY_FACTOR_TABLE[input.occupancyUse];
-  const occupancyFactorX = occupancyEntry.xM2PerPerson;
+  const occupancyFactorIsManual =
+    input.customOccupancyFactorX !== undefined &&
+    input.customOccupancyFactorX > 0;
+  const occupancyFactorX = occupancyFactorIsManual
+    ? input.customOccupancyFactorX!
+    : occupancyEntry.xM2PerPerson;
+
+  const escapeFloorsCount =
+    input.escapeFloorsCount !== undefined && input.escapeFloorsCount >= 1
+      ? Math.floor(input.escapeFloorsCount)
+      : 1;
+  const escapeAnalyzedAreaM2 = Number((floorAreaM2 * escapeFloorsCount).toFixed(2));
+  const buildingStatusLabel =
+    input.buildingStatus === "NUEVO" ? "Nuevo" : "Existente";
+  const floorLevelLabel = getFloorLevelLabel(input.floorLevel);
+
+  const occupantsAreDeclared =
+    input.declaredOccupants !== undefined && input.declaredOccupants > 0;
 
   let baseOccupants: number;
-  if (
-    occupancyEntry.allowsDeclaredOccupants &&
-    input.declaredOccupants !== undefined &&
-    input.declaredOccupants > 0
-  ) {
-    baseOccupants = Math.ceil(input.declaredOccupants);
+  if (occupantsAreDeclared) {
+    baseOccupants = Math.ceil(input.declaredOccupants!);
   } else {
-    baseOccupants = Math.max(1, Math.ceil(floorAreaM2 / occupancyFactorX));
+    baseOccupants = Math.max(1, Math.ceil(escapeAnalyzedAreaM2 / occupancyFactorX));
   }
 
-  // 3.1.2: En subsuelos a partir del 2º se duplica el número de ocupantes
+  // 3.1.2: En subsuelos a partir del 2º se duplica el número de ocupantes calculados
   const occupantsDoubledByBasement =
+    !occupantsAreDeclared &&
     input.floorLevel === "SEGUNDO_SUBSUELO_O_INFERIOR";
   const occupantsCount = occupantsDoubledByBasement
     ? baseOccupants * 2
@@ -662,6 +691,29 @@ export function calculateSector(input: SectorInput): SectorCalculationResult {
       "Disponer corte de gas, electricidad u otros fluidos inflamables a menos de 5,00 m de la Línea Municipal y asegurar alimentación independiente para bombas, iluminación y señalización de emergencia.",
   });
 
+  const escapeNotes: string[] = [
+    "Distancia máxima a una salida: 40 m (20 m en sótanos) — Art. 3.2.2 y 3.2.3.2.",
+  ];
+  if (input.floorLevel === "SEGUNDO_SUBSUELO_O_INFERIOR") {
+    escapeNotes.push(
+      "Subsuelo inferior al 1°: distancia máxima a caja de escalera reducida a 20 m — Art. 3.2.3.2."
+    );
+  } else if (input.floorLevel === "PRIMER_SUBSUELO") {
+    escapeNotes.push(
+      "1° Subsuelo / Sótano: distancia máxima a caja de escalera reducida a 20 m — Art. 3.2.3.2."
+    );
+  }
+  if (travelDistanceCompliant === false && input.maxTravelDistanceM !== undefined) {
+    escapeNotes.push(
+      `Recorrido relevado (${input.maxTravelDistanceM} m) supera el máximo de ${maxAllowedTravelDistanceM} m — requiere salida adicional.`
+    );
+  }
+  if (occupantsCount > 300) {
+    escapeNotes.push(
+      `Ocupación superior a 300 personas (${occupantsCount}): requiere mínimo 2 medios de escape independientes — Art. 3.2.1.`
+    );
+  }
+
   return {
     sectorId: input.id,
     sectorName: input.name,
@@ -682,8 +734,14 @@ export function calculateSector(input: SectorInput): SectorCalculationResult {
     fireResistanceTableUsed,
 
     occupancyFactorX,
+    occupancyFactorIsManual,
     occupancyUseLabel: occupancyEntry.label,
+    escapeFloorsCount,
+    escapeAnalyzedAreaM2,
+    buildingStatusLabel,
+    floorLevelLabel,
     occupantsCount,
+    occupantsAreDeclared,
     occupantsDoubledByBasement,
     exitWidthUnitsRaw: Number(exitWidthUnitsRaw.toFixed(2)),
     exitWidthUnitsRequired,
@@ -691,6 +749,7 @@ export function calculateSector(input: SectorInput): SectorCalculationResult {
     minExitCount,
     maxAllowedTravelDistanceM,
     travelDistanceCompliant,
+    escapeNotes,
 
     potentialClassA,
     potentialClassB,

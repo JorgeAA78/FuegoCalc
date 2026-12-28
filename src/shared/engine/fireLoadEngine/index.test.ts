@@ -258,4 +258,37 @@ describe("Motor de Cálculo de Carga de Fuego - Decreto 351/79 Anexo VII Cap. 18
     const e11 = res.specificConditions.extincion.find((c) => c.code === "E11");
     expect(e11?.appliesContextually).toBe(true);
   });
+
+  it("soporta factor de ocupación manual, múltiples pisos y ocupantes declarados en Medios de Escape", () => {
+    const sector: SectorInput = {
+      id: "sec-7",
+      name: "Zona 1",
+      areaM2: 250,
+      escapeFloorsCount: 2,
+      customOccupancyFactorX: 20,
+      declaredOccupants: 23,
+      predominantActivity: "COMERCIAL_INDUSTRIAL_DEPOSITO",
+      protectionUse: "LOCALES_COMERCIALES",
+      occupancyUse: "c",
+      ventilation: "NATURAL",
+      buildingStatus: "EXISTENTE",
+      floorLevel: "SEGUNDO_SUBSUELO_O_INFERIOR",
+      buildingHeightM: 6,
+      upperFloorsCount: 0,
+      materials: [],
+    };
+
+    const res = calculateSector(sector);
+    expect(res.occupancyFactorX).toBe(20);
+    expect(res.occupancyFactorIsManual).toBe(true);
+    expect(res.escapeFloorsCount).toBe(2);
+    expect(res.escapeAnalyzedAreaM2).toBe(500);
+    expect(res.buildingStatusLabel).toBe("Existente");
+    expect(res.floorLevelLabel).toBe("Subsuelo inferior al 1°");
+    expect(res.occupantsAreDeclared).toBe(true);
+    expect(res.occupantsCount).toBe(23);
+    expect(res.exitWidthUnitsRequired).toBe(2);
+    expect(res.minExitWidthMeters).toBe(0.96);
+    expect(res.escapeNotes.length).toBeGreaterThanOrEqual(2);
+  });
 });

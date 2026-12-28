@@ -8,9 +8,13 @@ import { cn, formatInteger, formatNumber, mjToKcal } from "@/shared/utils/format
 import { WOOD_CALORIFIC_VALUE_MJ_KG } from "@/shared/data/normativeTables";
 
 const IRAM_NORMS = [
-  "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Higiene y Seguridad en el Trabajo",
+  "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Seguridad e Higiene en el Trabajo",
   "Decreto Nº 351/79 – Anexo VII, Capítulo 18 – Protección contra Incendios (Secciones 1 a 7)",
-  "Art. 3.1 / 3.2.1 / 3.2.2 / 3.2.3 – Factor de ocupación, medios de escape, distancias y escaleras",
+  "Decreto Nº 351/79 – Anexo VII, Capítulo 18, Sección 3 – Medios de Escape",
+  "Art. 3.1 – Factor de ocupación según uso del local",
+  "Art. 3.2.1 – Cantidad de medios de escape según número de ocupantes",
+  "Art. 3.2.2 – Distancias máximas y disposición de salidas",
+  "Art. 3.2.3 – Requisitos para escaleras y subsuelos",
   "IRAM 3523 – Extintores a base de polvo bajo presión, manuales",
   "IRAM 3550 – Extintores a base de polvo bajo presión, sobre ruedas",
   "IRAM 3509 – Extintores a base de CO₂, manuales",
@@ -332,8 +336,15 @@ export function ReportPreviewModal({
                 La carga de fuego se define como el peso en madera por unidad de superficie (kg/m²)
                 capaz de desarrollar una cantidad de calor equivalente a la de los materiales
                 contenidos en el sector de incendio (patrón madera 18,41 MJ/kg = 4.400 kcal/kg).
-                Los medios de escape garantizan la evacuación rápida y segura calculada según el
-                factor de ocupación (Art. 3.1.2) y las unidades de ancho de salida (n = N/100).
+              </p>
+              <p className="mt-2 text-xs leading-relaxed text-slate-700">
+                Los medios de escape son todas aquellas vías de circulación que permiten a los
+                ocupantes evacuar en forma segura hacia la vía pública o a un lugar seguro
+                (Decreto Nº 351/79, Anexo VII, Capítulo 18, Sección 3). El número de ocupantes (N)
+                se determina dividiendo la superficie por el factor de ocupación (Art. 3.1),
+                obteniéndose las unidades de ancho de salida (N/100, redondeando al entero superior
+                si la fracción ≥ 0,5; mínimo 2 u.a.s.), el ancho mínimo y la cantidad de medios de
+                escape conforme al Art. 3.1.3 y 3.2.1.
               </p>
             </div>
 
@@ -458,6 +469,79 @@ export function ReportPreviewModal({
                   </div>
                 </div>
 
+                {/* Ficha detallada Medios de Escape (Sección 3 — modelo por zona) */}
+                <div className="border border-slate-300 rounded-sm overflow-hidden">
+                  <div className="bg-slate-800 px-3 py-1.5 text-[11px] font-bold uppercase text-white">
+                    Medios de Escape — Zona {idx + 1}: {res.sectorName} — {formatNumber(res.floorAreaM2, 0)} m²
+                    {res.escapeFloorsCount > 1 ? ` · ${res.escapeFloorsCount} pisos` : ""}
+                  </div>
+                  <table className="w-full border-collapse text-[11px]">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-300 text-slate-700">
+                        <th className="p-1.5 text-left font-bold w-2/5 border-r border-slate-200">Parámetro</th>
+                        <th className="p-1.5 text-left font-bold">Valor</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="border-b border-slate-200">
+                        <td className="p-1.5 border-r border-slate-200">Uso del local</td>
+                        <td className="p-1.5">{res.occupancyUseLabel}</td>
+                      </tr>
+                      <tr className="border-b border-slate-200">
+                        <td className="p-1.5 border-r border-slate-200">Factor de ocupación</td>
+                        <td className="p-1.5">
+                          {res.occupancyFactorX} m²/persona{" "}
+                          {res.occupancyFactorIsManual ? "(manual)" : "(tabla Art. 3.1)"}
+                        </td>
+                      </tr>
+                      <tr className="border-b border-slate-200">
+                        <td className="p-1.5 border-r border-slate-200">Superficie analizada</td>
+                        <td className="p-1.5">
+                          {res.escapeFloorsCount > 1
+                            ? `${formatNumber(res.escapeAnalyzedAreaM2, 0)} m² (${formatNumber(res.floorAreaM2, 0)} m² × ${res.escapeFloorsCount} pisos)`
+                            : `${formatNumber(res.escapeAnalyzedAreaM2, 0)} m²`}
+                        </td>
+                      </tr>
+                      <tr className="border-b border-slate-200">
+                        <td className="p-1.5 border-r border-slate-200">Tipo de edificio</td>
+                        <td className="p-1.5">
+                          {res.buildingStatusLabel} · {res.floorLevelLabel}
+                        </td>
+                      </tr>
+                      <tr className="border-b border-slate-200 font-bold">
+                        <td className="p-1.5 border-r border-slate-200">Ocupantes calculados (N)</td>
+                        <td className="p-1.5 font-mono">
+                          {res.occupantsCount}
+                          {res.occupantsAreDeclared
+                            ? " (declarados)"
+                            : res.occupantsDoubledByBasement
+                            ? " (duplicado en 2º subsuelo)"
+                            : ""}
+                        </td>
+                      </tr>
+                      <tr className="border-b border-slate-200 font-bold">
+                        <td className="p-1.5 border-r border-slate-200">Unidades de ancho de salida</td>
+                        <td className="p-1.5 font-mono">{res.exitWidthUnitsRequired}</td>
+                      </tr>
+                      <tr className="border-b border-slate-200 font-bold">
+                        <td className="p-1.5 border-r border-slate-200">Ancho mínimo requerido</td>
+                        <td className="p-1.5 font-mono">{formatNumber(res.minExitWidthMeters, 2)} m</td>
+                      </tr>
+                      <tr className="border-b border-slate-200 font-bold">
+                        <td className="p-1.5 border-r border-slate-200">Medios de escape requeridos</td>
+                        <td className="p-1.5 font-mono">{res.minExitCount}</td>
+                      </tr>
+                      {res.escapeNotes.map((note, nIdx) => (
+                        <tr key={`esc-note-${nIdx}`} className="border-t border-amber-200 bg-amber-50/90">
+                          <td colSpan={2} className="px-2 py-1.5 text-[11px] text-amber-800">
+                            ⚠ {note}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
                 {/* Condiciones S/C/E */}
                 <div>
                   <h4 className="text-xs font-bold uppercase text-slate-800 mb-2">
@@ -511,9 +595,10 @@ export function ReportPreviewModal({
           {renderWatermark()}
           <div className="relative z-10 space-y-5">
             <h3 className="border-b border-slate-900 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900">
-              Resultados Consolidados y Conclusiones
+              Resultados del Estudio
             </h3>
 
+            {/* Tabla 1: Carga de Fuego y Extintores */}
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-xs">
                 <thead>
@@ -521,9 +606,9 @@ export function ReportPreviewModal({
                     <th className="p-2 text-left">Sector</th>
                     <th className="p-2 text-center">m²</th>
                     <th className="p-2 text-center">Qf (kg/m²)</th>
+                    <th className="p-2 text-center">Tramo</th>
                     <th className="p-2 text-center">F</th>
-                    <th className="p-2 text-center">Ocupantes</th>
-                    <th className="p-2 text-center">Salidas / Ancho</th>
+                    <th className="p-2 text-center">Pot. A / B</th>
                     <th className="p-2 text-center">Mataf. req.</th>
                   </tr>
                 </thead>
@@ -533,51 +618,110 @@ export function ReportPreviewModal({
                       <td className="p-2 font-semibold">{r.sectorName}</td>
                       <td className="p-2 text-center">{formatNumber(r.areaM2, 0)}</td>
                       <td className="p-2 text-center">{formatNumber(r.fireLoadKgM2, 2)}</td>
+                      <td className="p-2 text-center">{r.fireLoadRangeLabel}</td>
                       <td className="p-2 text-center font-bold">{r.fireResistance}</td>
-                      <td className="p-2 text-center">{r.occupantsCount}</td>
                       <td className="p-2 text-center">
-                        {r.minExitCount} · {formatNumber(r.minExitWidthMeters, 2)} m
+                        {r.potentialClassA} / {r.potentialClassB}
                       </td>
                       <td className="p-2 text-center font-bold">{r.minExtinguishersByArea}</td>
                     </tr>
                   ))}
                   <tr className="bg-slate-100 font-bold border border-slate-300">
-                    <td className="p-2">TOTALES DEL ESTUDIO</td>
-                    <td className="p-2 text-center">{formatNumber(totalArea, 0)}</td>
-                    <td className="p-2 text-center">—</td>
-                    <td className="p-2 text-center">—</td>
-                    <td className="p-2 text-center">{totalOccupants}</td>
-                    <td className="p-2 text-center">—</td>
+                    <td colSpan={6} className="p-2 text-right">
+                      TOTAL MATAFUEGOS REQUERIDOS SEGÚN CÁLCULO
+                    </td>
                     <td className="p-2 text-center">{totalExtinguishers}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
 
-            <div className="space-y-2 text-xs">
-              {results.map((r, idx) => {
-                const surveyed = project.sectors[idx]?.surveyedExtinguishers;
-                const extCompliance =
-                  surveyed !== undefined
-                    ? surveyed >= r.minExtinguishersByArea
-                      ? `CUMPLE (${surveyed} relevados / req. ${r.minExtinguishersByArea})`
-                      : `NO CUMPLE (${surveyed} relevados / req. ${r.minExtinguishersByArea})`
-                    : `Requerido: ${r.minExtinguishersByArea} matafuego(s)`;
-                return (
-                  <div
-                    key={`conc-${r.sectorId}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-slate-200 bg-slate-50 px-3 py-2"
-                  >
-                    <span className="font-semibold text-slate-800">
-                      {r.sectorName} — Extintores (Art. 7.1.1) & Escape (Art. 3.1/3.2)
-                    </span>
-                    <span className="font-bold text-slate-900">
-                      {extCompliance} · {r.minExitCount} salida(s) ({formatNumber(r.minExitWidthMeters, 2)} m)
-                    </span>
-                  </div>
-                );
-              })}
+            {/* Tabla 2: Medios de Escape (Sección 3) */}
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-900 border border-slate-300">
+                    <th className="p-2 text-left">Zona / Sector</th>
+                    <th className="p-2 text-center">Ocupantes (N)</th>
+                    <th className="p-2 text-center">Unidades ancho</th>
+                    <th className="p-2 text-center">Ancho mínimo</th>
+                    <th className="p-2 text-center">Medios de escape</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {results.map((r) => (
+                    <tr key={`esc-sum-${r.sectorId}`} className="border border-slate-300">
+                      <td className="p-2 font-semibold">{r.sectorName}</td>
+                      <td className="p-2 text-center">{r.occupantsCount}</td>
+                      <td className="p-2 text-center">{r.exitWidthUnitsRequired}</td>
+                      <td className="p-2 text-center font-mono">
+                        {formatNumber(r.minExitWidthMeters, 2)} m
+                      </td>
+                      <td className="p-2 text-center font-bold">{r.minExitCount}</td>
+                    </tr>
+                  ))}
+                  <tr className="bg-slate-100 font-bold border border-slate-300">
+                    <td className="p-2">TOTAL OCUPANTES</td>
+                    <td className="p-2 text-center">{totalOccupants}</td>
+                    <td className="p-2 text-center">—</td>
+                    <td className="p-2 text-center">—</td>
+                    <td className="p-2 text-center">—</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
+
+            <h3 className="border-b border-slate-900 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-900 pt-2">
+              Conclusiones
+            </h3>
+
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <tbody>
+                  {results.map((r, idx) => {
+                    const surveyed = project.sectors[idx]?.surveyedExtinguishers;
+                    const extCompliance =
+                      surveyed !== undefined
+                        ? surveyed >= r.minExtinguishersByArea
+                          ? `CUMPLE (${surveyed} relevados / req. ${r.minExtinguishersByArea})`
+                          : `NO CUMPLE (${surveyed} relevados / req. ${r.minExtinguishersByArea})`
+                        : `Requerido: ${r.minExtinguishersByArea} matafuego(s) (${r.potentialClassA} / ${r.potentialClassB})`;
+                    return (
+                      <tr key={`conc-ext-${r.sectorId}`} className="border border-slate-300">
+                        <td className="p-2 font-bold border-r border-slate-300 w-1/2">
+                          Cantidad de extintores — {r.sectorName} (Art. 7.1.1)
+                        </td>
+                        <td className="p-2 text-center font-bold">{extCompliance}</td>
+                      </tr>
+                    );
+                  })}
+                  {results.map((r) => (
+                    <tr key={`conc-esc-${r.sectorId}`} className="border border-slate-300">
+                      <td className="p-2 font-bold border-r border-slate-300 w-1/2">
+                        Medios de escape — {r.sectorName} (Art. 3.2.1)
+                      </td>
+                      <td className="p-2 text-center font-bold">
+                        {r.minExitCount} medio(s) · Ancho mínimo: {formatNumber(r.minExitWidthMeters, 2)} m
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="text-xs leading-relaxed text-slate-700">
+              El estudio comprende <strong>{results.length} zona(s)/sector(es)</strong> con un total
+              de <strong>{totalOccupants} ocupante(s)</strong> y{" "}
+              <strong>{totalExtinguishers} matafuego(s)</strong> requeridos.{" "}
+              {results.map((r) => (
+                <span key={`narr-${r.sectorId}`}>
+                  El sector <strong>{r.sectorName}</strong> requiere{" "}
+                  <strong>{r.minExitCount} medio(s)</strong> de escape con un ancho mínimo de{" "}
+                  <strong>{formatNumber(r.minExitWidthMeters, 2)} m</strong> ({r.occupantsCount}{" "}
+                  ocupantes, {r.exitWidthUnitsRequired} unidades de ancho).{" "}
+                </span>
+              ))}
+            </p>
 
             <p className="text-[11px] italic text-slate-500">
               El presente informe determina los requerimientos mínimos según Decreto Nº 351/79. La

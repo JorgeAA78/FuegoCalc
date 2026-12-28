@@ -168,26 +168,75 @@ export function SectorForm({ sector, onChange }: SectorFormProps) {
             </select>
           </div>
 
-          {occupancyEntry.allowsDeclaredOccupants && (
-            <div className="md:col-span-2 rounded-lg bg-slate-50 border border-slate-200 p-3">
+          <div className="md:col-span-2 grid grid-cols-1 gap-4 sm:grid-cols-3 rounded-lg bg-slate-50 border border-slate-200 p-3.5">
+            <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Número de ocupantes declarado por el propietario (opcional, Inc. g)
+                Factor de ocupación manual (opcional)
               </label>
               <input
                 type="number"
-                min={0}
+                min={0.5}
+                step="any"
+                value={sector.customOccupancyFactorX ?? ""}
+                onChange={(e) =>
+                  update(
+                    "customOccupancyFactorX",
+                    e.target.value ? Number(e.target.value) : undefined
+                  )
+                }
+                placeholder={`Tabla: ${occupancyEntry.xM2PerPerson} m²/pers.`}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
+              />
+              <p className="mt-1 text-[10px] text-slate-500">
+                Vacío usa el valor oficial del Art. 3.1.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Ocupantes declarados — N (opcional)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step={1}
                 value={sector.declaredOccupants ?? ""}
                 onChange={(e) =>
                   update(
                     "declaredOccupants",
-                    e.target.value ? Number(e.target.value) : undefined
+                    e.target.value ? Math.max(1, Math.floor(Number(e.target.value))) : undefined
                   )
                 }
-                placeholder="Dejar vacío para usar 16 m²/persona por defecto"
-                className="w-full max-w-xs rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
+                placeholder="Calculado automáticamente"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
               />
+              <p className="mt-1 text-[10px] text-slate-500">
+                Reemplaza el cálculo S/X con N (declarados).
+              </p>
             </div>
-          )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Pisos de la zona (Medios de Escape)
+              </label>
+              <input
+                type="number"
+                min={1}
+                step={1}
+                value={sector.escapeFloorsCount ?? 1}
+                onChange={(e) =>
+                  update(
+                    "escapeFloorsCount",
+                    Math.max(1, Math.floor(Number(e.target.value) || 1))
+                  )
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
+              />
+              <p className="mt-1 text-[10px] text-slate-500">
+                Multiplica la superficie para evacuar varios pisos.
+              </p>
+            </div>
+          </div>
         </div>
       </div>
 
