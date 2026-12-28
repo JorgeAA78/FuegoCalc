@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Crown,
   DoorOpen,
+  Eye,
   FileDown,
   FileText,
   Flame,
@@ -25,6 +26,7 @@ import {
   consumeReportCreditRequest,
   submitEquipmentLeadRequest,
 } from "@/frontend/api/client";
+import { ReportPreviewModal } from "./ReportPreviewModal";
 
 interface ResultsPanelProps {
   project: ProjectData;
@@ -54,6 +56,7 @@ export function ResultsPanel({
   } = usePlan();
   const [exporting, setExporting] = useState<"pdf" | "word" | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
   const [showLeadBox, setShowLeadBox] = useState(false);
   const [leadName, setLeadName] = useState("");
   const [leadEmail, setLeadEmail] = useState("");
@@ -299,8 +302,18 @@ export function ResultsPanel({
           </span>
         </div>
 
+        {/* Botón de Vista Previa antes de descargar */}
+        <button
+          type="button"
+          onClick={() => setShowPreview(true)}
+          className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-bold text-slate-100 hover:bg-slate-700 transition-colors cursor-pointer"
+        >
+          <Eye className="h-4 w-4 text-orange-400 shrink-0" />
+          Vista Previa del Informe (antes de descargar)
+        </button>
+
         {/* Botones de Exportación (Freemium vs Pro / Crédito por estudio) */}
-        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             type="button"
             disabled={exporting !== null}
@@ -610,6 +623,21 @@ export function ResultsPanel({
           )}
         </div>
       )}
+
+      {/* Modal de Vista Previa A4 */}
+      <ReportPreviewModal
+        open={showPreview}
+        onClose={() => setShowPreview(false)}
+        project={project}
+        results={allResults}
+        canExportPro={canExportProForThisProject}
+        canExportWord={canExportWord}
+        canUseCustomLogo={canUseCustomLogo}
+        willConsumeCredit={willConsumeCredit}
+        exporting={exporting}
+        onDownloadPdf={handleExportPdf}
+        onDownloadWord={handleExportWord}
+      />
     </div>
   );
 }
