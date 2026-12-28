@@ -1,7 +1,7 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { ProjectData, SectorCalculationResult } from "@/shared/types/normativa";
-import { formatInteger, formatNumber } from "@/shared/utils/formatters";
+import { formatInteger, formatNumber, mjToKcal } from "@/shared/utils/formatters";
 import { WOOD_CALORIFIC_VALUE_MJ_KG } from "@/shared/data/normativeTables";
 
 interface PdfReportOptions {
@@ -11,7 +11,23 @@ interface PdfReportOptions {
   allowCustomLogo?: boolean;
 }
 
+const IRAM_AND_LEGAL_NORMS = [
+  "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Higiene y Seguridad en el Trabajo",
+  "Decreto Nº 351/79 – Anexo VII, Capítulo 18 – Protección contra Incendios (Secciones 1 a 7)",
+  "Art. 3.1 / 3.2.1 / 3.2.2 / 3.2.3 – Factor de ocupación, medios de escape, distancias y escaleras",
+  "IRAM 3523 – Extintores a base de polvo bajo presión, manuales",
+  "IRAM 3550 – Extintores a base de polvo bajo presión, sobre ruedas",
+  "IRAM 3509 – Extintores a base de CO₂, manuales",
+  "IRAM 3565 – Extintores a base de CO₂, sobre ruedas",
+  "IRAM 3525 – Extintores a base de agua bajo presión, manuales",
+  "IRAM 3542 – Ensayo de Potencial extintor clase A",
+  "IRAM 3543 – Ensayo de Potencial extintor clase B",
+];
+
 function buildStudyCode(project: ProjectData): string {
+  if (project.establishment.reportNumber?.trim()) {
+    return project.establishment.reportNumber.trim();
+  }
   const year = (project.establishment.studyDate || new Date().toISOString()).slice(0, 4);
   const seed = `${project.id}|${project.establishment.businessName}|${project.establishment.cuit}`;
   let hash = 0;
@@ -19,7 +35,67 @@ function buildStudyCode(project: ProjectData): string {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   }
   const code = hash.toString(36).toUpperCase().padStart(6, "0").slice(0, 6);
-  return `FC-${year}-${code}`;
+  return `IF-FC-${year}-${code}`;
+}
+
+function formatLongDateAR(isoDate?: string): string {
+  if (!isoDate) return new Date().toLocaleDateString("es-AR", { dateStyle: "long" });
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return d.toLocaleDateString("es-AR", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function getLastTableY(doc: jsPDF, fallback: number): number {
+  return (
+    (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ??
+    fallback
+  );
+}
+
+function drawSectionBar(doc: jsPDF, title: string, x: number, y: number, width: number): number {
+  doc.setFillColor(30, 41, 59); // Slate 800
+  doc.rect(x, y, width, 6.5, "F");
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text(title, x + 3, y + 4.5);
+  return y + 9.5;
+}
+
+function drawSignatureBlock(doc: jsPDF, project: ProjectData, xCenter: number, y: number) {
+  doc.setDrawColor(51, 65, 85);
+  doc.setLineWidth(0.4);
+  doc.line(xCenter - 32, y, xCenter + 32, y);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    project.professional.fullName || project.professional.title || "Lic. en Higiene y Seguridad",
+    xCenter,
+    y + 4.5,
+    { align: "center" }
+  );
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `MAT. ${project.professional.registrationNumber || "___________"}`,
+    xCenter,
+    y + 8.5,
+    { align: "center" }
+  );
+  if (project.professional.companyName) {
+    doc.text(project.professional.companyName, xCenter, y + 12.2, { align: "center" });
+    doc.text("Firma y aclaración", xCenter, y + 16, { align: "center" });
+  } else {
+    doc.text("Firma y aclaración", xCenter, y + 12.5, { align: "center" });
+  }
 }
 
 export function generatePdfReport({
@@ -32,7 +108,24 @@ export function generatePdfReport({
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 15;
+  const contentWidth = pageWidth - margin * 2;
+  const est = project.establishment;
+  const prof = project.professional;
   const studyCode = buildStudyCode(project);
+  const formattedDate = formatLongDateAR(est.studyDate);
+
+  const totalAnalyzedArea = results.reduce((acc, r) => acc + r.areaM2, 0);
+  const totalOccupants = results.reduce((acc, r) => acc + r.occupantsCount, 0);
+  const totalExtinguishers = results.reduce((acc, r) => acc + r.minExtinguishersByArea, 0);
+  const sectorNamesList = results.map((r) => r.sectorName).join(", ");
+  const fullAddress = [
+    est.address,
+    est.city,
+    est.province,
+    est.postalCode ? `CP ${est.postalCode}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   const drawWatermarkAndFooter = (pageNum: number, totalPages: number) => {
     doc.setPage(pageNum);
@@ -49,199 +142,334 @@ export function generatePdfReport({
       doc.restoreGraphicsState();
     }
 
-    // Header line (pages > 1)
     if (pageNum > 1) {
       doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.3);
       doc.line(margin, 12, pageWidth - margin, 12);
-      doc.setFontSize(8);
+      doc.setFontSize(7.5);
       doc.setTextColor(100, 116, 139);
       doc.setFont("helvetica", "normal");
       doc.text(
-        `Estudio de Carga de Fuego (Dec. 351/79 - Anexo VII Cap. 18) | ${project.establishment.businessName || project.name}`,
+        `Informe Técnico ${studyCode} | ${est.businessName || project.name}${est.siteName ? ` · ${est.siteName}` : ""}`,
         margin,
         9.5
       );
+      doc.text(formattedDate, pageWidth - margin, 9.5, { align: "right" });
     }
 
-    // Footer
     doc.setDrawColor(226, 232, 240);
-    doc.line(margin, pageHeight - 14, pageWidth - margin, pageHeight - 14);
-    doc.setFontSize(8);
+    doc.setLineWidth(0.3);
+    doc.line(margin, pageHeight - 13, pageWidth - margin, pageHeight - 13);
+    doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
     const footerLeft = isPro
-      ? `${project.professional.companyName || project.professional.fullName || "Estudio de Higiene y Seguridad"} · Mat. ${project.professional.registrationNumber || "S/D"} · Cód. ${studyCode}`
-      : "Generado con FuegoCalc (Versión Gratuita) — Actualizá a Pro para marca blanca y Word editable";
-    doc.text(footerLeft, margin, pageHeight - 9);
-    doc.text(`Página ${pageNum} de ${totalPages}`, pageWidth - margin, pageHeight - 9, {
+      ? `${prof.companyName || prof.fullName || "Estudio de Higiene y Seguridad"} · Mat. ${prof.registrationNumber || "S/D"} · ${studyCode}`
+      : "Generado con FuegoCalc (Versión Gratuita) — Actualizá a Pro para marca blanca, logo y Word editable";
+    doc.text(footerLeft, margin, pageHeight - 8.5);
+    doc.text(`Página ${pageNum} de ${totalPages}`, pageWidth - margin, pageHeight - 8.5, {
       align: "right",
     });
   };
 
   // =========================================================================
-  // PORTADA / ENCABEZADO PRINCIPAL
+  // PÁGINA 1: PORTADA FORMAL (estilo institucional Dec. 351/79)
   // =========================================================================
-  doc.setFillColor(15, 23, 42); // Slate 900
-  doc.rect(0, 0, pageWidth, 42, "F");
+  let y = 18;
 
-  doc.setFillColor(234, 88, 12); // Orange 600 accent bar
-  doc.rect(0, 42, pageWidth, 2.5, "F");
-
-  doc.setTextColor(255, 255, 255);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(17);
-  doc.text("ESTUDIO TÉCNICO DE CARGA DE FUEGO", margin, 18);
-
-  doc.setFontSize(9.5);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(203, 213, 225);
-  doc.text(
-    "Ley Nº 19.587 — Decreto Reglamentario Nº 351/79 — Anexo VII — Capítulo 18",
-    margin,
-    26
-  );
-
-  doc.setFontSize(8.5);
-  doc.setTextColor(251, 146, 60);
-  doc.text(
-    isPro
-      ? `${project.professional.companyName ? `Emitido por: ${project.professional.companyName} · ` : ""}Registro: ${studyCode}`
-      : "Memoria de Cálculo, Resistencia al Fuego, Medios de Escape, Potencial Extintor y S/C/E",
-    margin,
-    34
-  );
-
-  // Logo empresarial en el encabezado (exclusivo Pro Mensual y Estudio Anual)
-  if (isPro && allowCustomLogo && project.professional.logoDataUrl) {
+  // Logo empresarial centrado en portada (Pro / Anual)
+  if (isPro && allowCustomLogo && prof.logoDataUrl) {
     try {
-      const boxW = 36;
-      const boxH = 22;
-      const boxX = pageWidth - margin - boxW;
-      const boxY = 10;
-      doc.setFillColor(255, 255, 255);
-      doc.roundedRect(boxX, boxY, boxW, boxH, 2.5, 2.5, "F");
-
-      const props = doc.getImageProperties(project.professional.logoDataUrl);
-      const pad = 2.5;
-      const maxW = boxW - pad * 2;
-      const maxH = boxH - pad * 2;
+      const props = doc.getImageProperties(prof.logoDataUrl);
+      const maxW = 46;
+      const maxH = 22;
       const ratio = Math.min(maxW / props.width, maxH / props.height);
       const drawW = props.width * ratio;
       const drawH = props.height * ratio;
-      const drawX = boxX + (boxW - drawW) / 2;
-      const drawY = boxY + (boxH - drawH) / 2;
-
-      doc.addImage(
-        project.professional.logoDataUrl,
-        "PNG",
-        drawX,
-        drawY,
-        drawW,
-        drawH
-      );
+      doc.addImage(prof.logoDataUrl, "PNG", (pageWidth - drawW) / 2, y, drawW, drawH);
+      y += drawH + 8;
     } catch {
-      // Si el logo tuviera algún error de lectura, continuar generando el PDF sin fallar
+      y += 4;
     }
+  } else {
+    // Acento naranja superior si no hay logo cargado
+    doc.setFillColor(234, 88, 12);
+    doc.roundedRect(pageWidth / 2 - 8, y, 16, 4, 1.5, 1.5, "F");
+    y += 12;
   }
 
-  let y = 52;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(20);
+  doc.setTextColor(15, 23, 42);
+  doc.text("Cálculo de Carga de Fuego y Medios de Escape", pageWidth / 2, y, {
+    align: "center",
+  });
+  y += 7;
 
-  // Datos del establecimiento y profesional
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    "Decreto Nº 351/79 – Anexo VII, Capítulo 18 (Secciones 1 a 7) · Ley Nacional Nº 19.587",
+    pageWidth / 2,
+    y,
+    { align: "center" }
+  );
+  y += 5.5;
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.setTextColor(234, 88, 12);
+  doc.text(studyCode, pageWidth / 2, y, { align: "center" });
+  y += 7;
+
+  // Línea separadora gruesa de portada
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.9);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 9;
+
+  // DATOS DEL ESTABLECIMIENTO
+  y = drawSectionBar(doc, "DATOS DEL ESTABLECIMIENTO", margin, y, contentWidth);
+
+  autoTable(doc, {
+    startY: y - 2,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    styles: { fontSize: 8.5, cellPadding: 2.5, textColor: [30, 41, 59], lineColor: [203, 213, 225] },
+    columnStyles: {
+      0: { fontStyle: "bold", fillColor: [248, 250, 252], cellWidth: 32 },
+      1: { cellWidth: 64 },
+      2: { fontStyle: "bold", fillColor: [248, 250, 252], cellWidth: 26 },
+      3: { cellWidth: 58 },
+    },
+    body: [
+      ["Razón social", est.businessName || "No especificada", "CUIT", est.cuit || "S/D"],
+      ["Dirección", est.address || "S/D", "Localidad", est.city || "S/D"],
+      ["Provincia", est.province || "S/D", "CP", est.postalCode || "S/D"],
+      ["Establecimiento", est.siteName || "Sede Única", "Sup. cubierta", est.totalCoveredAreaM2 ? `${formatNumber(est.totalCoveredAreaM2, 0)} m²` : `${formatNumber(totalAnalyzedArea, 0)} m²`],
+      ["Actividad", est.activityDescription || "No especificada", "Fecha", formattedDate],
+      ["ART", est.artName || "S/D", "Nº Informe", studyCode],
+    ],
+  });
+
+  y = getLastTableY(doc, y + 40) + 10;
+
+  // OBJETIVO
+  y = drawSectionBar(doc, "OBJETIVO", margin, y, contentWidth);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(30, 41, 59);
+  const objetivoText =
+    "El presente informe técnico tiene como objetivo determinar la carga de fuego, la resistencia al fuego de los elementos constructivos (F), la cantidad y tipo de extintores necesarios (potencial extintor), las unidades de ancho de salida y cantidad de medios de escape, y las condiciones específicas de situación (S), construcción (C) y extinción (E), conforme al Decreto Nº 351/79, reglamentario de la Ley Nacional Nº 19.587 de Higiene y Seguridad en el Trabajo (Anexo VII, Capítulo 18).";
+  const objLines = doc.splitTextToSize(objetivoText, contentWidth);
+  doc.text(objLines, margin, y);
+  y += objLines.length * 4.5 + 8;
+
+  // ALCANCE
+  y = drawSectionBar(doc, "ALCANCE", margin, y, contentWidth);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.setTextColor(30, 41, 59);
+  const alcanceText = `El estudio abarca el relevamiento y cuantificación de materiales combustibles y vías de evacuación en ${results.length} sector(es) de incendio: ${sectorNamesList}, con una superficie total analizada de ${formatNumber(totalAnalyzedArea, 2)} m² y una carga ocupacional estimada de ${totalOccupants} persona(s). Se aplica la metodología del Art. 1.2 del Decreto Nº 351/79 con referencia madera de ${WOOD_CALORIFIC_VALUE_MJ_KG} MJ/kg (4.400 kcal/kg) y los criterios de factor de ocupación y medios de escape de la Sección 3 (Arts. 3.1 y 3.2).`;
+  const alcLines = doc.splitTextToSize(alcanceText, contentWidth);
+  doc.text(alcLines, margin, y);
+
+  // Firma al pie de portada
+  drawSignatureBlock(doc, project, pageWidth - margin - 36, pageHeight - 38);
+
+  // =========================================================================
+  // PÁGINA 2: INTRODUCCIÓN, LEGISLACIÓN / IRAM Y UBICACIÓN + CROQUIS
+  // =========================================================================
+  doc.addPage();
+  y = 18;
+
+  // Cabecera profesional de página 2
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(13);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Informe Técnico — ${studyCode}`, margin, y);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Carga de Fuego y Medios de Escape — Dec. 351/79 Anexo VII Cap. 18`,
+    margin,
+    y + 5
+  );
+  doc.setFont("helvetica", "bold");
+  doc.text(
+    `${est.businessName || project.name}${est.siteName ? ` · ${est.siteName}` : ""}`,
+    margin,
+    y + 9.5
+  );
+
+  // Bloque derecho con datos del profesional
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(51, 65, 85);
+  const profRightLines = [
+    prof.companyName || "",
+    prof.fullName || prof.title || "Lic. en Higiene y Seguridad",
+    prof.registrationNumber ? `MAT. ${prof.registrationNumber}` : "",
+    prof.email || "",
+    prof.phone || "",
+    `Fecha: ${formattedDate}`,
+  ].filter(Boolean);
+  profRightLines.forEach((line, i) => {
+    doc.text(line, pageWidth - margin, y - 1 + i * 3.8, { align: "right" });
+  });
+
+  y += Math.max(18, profRightLines.length * 3.8 + 4);
+
+  // INTRODUCCIÓN
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text("INTRODUCCIÓN", margin, y);
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.5);
+  doc.line(margin, y + 1.5, pageWidth - margin, y + 1.5);
+  y += 6;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.3);
+  doc.setTextColor(30, 41, 59);
+  const intro1 =
+    "La carga de fuego se define como el peso en madera por unidad de superficie (kg/m²) capaz de desarrollar una cantidad de calor equivalente a la de los materiales contenidos en el sector de incendio, adoptando como patrón madera con poder calorífico inferior de 18,41 MJ/kg (4.400 kcal/kg). Los combustibles líquidos o gaseosos en tuberías, recipientes o depósitos se consideran uniformemente repartidos sobre la superficie del sector.";
+  const intro2 =
+    "Asimismo, los medios de escape constituyen la línea natural de tránsito que garantiza una evacuación rápida y segura hacia la vía pública o lugar seguro. El número de ocupantes (N) se determina según el factor de ocupación (Art. 3.1.2), obteniéndose las unidades de ancho de salida (n = N/100, mínimo 2 u.a.s.), el ancho mínimo en metros y la cantidad de salidas independientes (Art. 3.1.3 y 3.2).";
+
+  const i1 = doc.splitTextToSize(intro1, contentWidth);
+  doc.text(i1, margin, y);
+  y += i1.length * 4 + 2.5;
+  const i2 = doc.splitTextToSize(intro2, contentWidth);
+  doc.text(i2, margin, y);
+  y += i2.length * 4 + 6;
+
+  // LEGISLACIÓN Y NORMATIVAS (incluyendo IRAM)
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text("LEGISLACIÓN Y NORMATIVAS", margin, y);
+  doc.line(margin, y + 1.5, pageWidth - margin, y + 1.5);
+  y += 6;
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.1);
+  doc.setTextColor(30, 41, 59);
+  IRAM_AND_LEGAL_NORMS.forEach((norm) => {
+    doc.text(`•  ${norm}`, margin + 2, y);
+    y += 4.1;
+  });
+  y += 4;
+
+  // UBICACIÓN DEL PREDIO, DESCRIPCIÓN Y CROQUIS
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text("UBICACIÓN DEL PREDIO, DESCRIPCIÓN Y CROQUIS", margin, y);
+  doc.line(margin, y + 1.5, pageWidth - margin, y + 1.5);
+  y += 4.5;
+
+  const firstRiskLabel = results[0]?.dominantRiskLabel ?? "Riesgo 3";
   autoTable(doc, {
     startY: y,
     margin: { left: margin, right: margin },
     theme: "grid",
-    headStyles: {
-      fillColor: [30, 41, 59],
-      textColor: 255,
-      fontStyle: "bold",
-      fontSize: 9,
-    },
-    bodyStyles: { fontSize: 8.5, textColor: [30, 41, 59] },
-    head: [["DATOS DEL ESTABLECIMIENTO", "PROFESIONAL ACTUANTE"]],
+    styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59], lineColor: [203, 213, 225] },
+    columnStyles: { 0: { fontStyle: "bold", fillColor: [248, 250, 252], cellWidth: 46 } },
     body: [
+      ["Razón social", est.businessName || "No especificada"],
+      ["CUIT", est.cuit || "S/D"],
+      ["Establecimiento / Planta", est.siteName || "Sede Única"],
+      ["Dirección", fullAddress || "S/D"],
+      ["Actividad", est.activityDescription || "No especificada"],
       [
-        `Razón Social: ${project.establishment.businessName || "No especificado"}\nCUIT: ${project.establishment.cuit || "S/D"}\nDomicilio: ${project.establishment.address || "S/D"}${project.establishment.city ? `, ${project.establishment.city}` : ""}${project.establishment.province ? ` (${project.establishment.province})` : ""}\nActividad: ${project.establishment.activityDescription || "No especificada"}\nART: ${project.establishment.artName || "S/D"}\nFecha del Estudio: ${project.establishment.studyDate || new Date().toISOString().slice(0, 10)}`,
-        `Profesional: ${project.professional.fullName || "No especificado"}\nTítulo: ${project.professional.title || "Lic. en Higiene y Seguridad en el Trabajo"}\nMatrícula Nº: ${project.professional.registrationNumber || "S/D"}\nEstudio / Consultora: ${project.professional.companyName || "Independiente"}\nContacto: ${project.professional.email || "S/D"} ${project.professional.phone ? `| ${project.professional.phone}` : ""}`,
+        "Superficie total cubierta",
+        est.totalCoveredAreaM2
+          ? `${formatNumber(est.totalCoveredAreaM2, 0)} m² (Analizada en sectores: ${formatNumber(totalAnalyzedArea, 1)} m²)`
+          : `${formatNumber(totalAnalyzedArea, 1)} m²`,
       ],
+      ["Sectores / Zonas analizadas", `${results.length} sector(es): ${sectorNamesList}`],
+      ["Total de ocupantes (N)", `${totalOccupants} persona(s) (suma de sectores)`],
+      ["Clasificación predominante", `${results[0]?.protectionUseLabel ?? ""} — ${firstRiskLabel}`],
     ],
   });
 
-  y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8;
+  y = getLastTableY(doc, y + 50) + 5;
 
-  // Resumen ejecutivo multi-sector
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(11);
-  doc.setTextColor(15, 23, 42);
-  doc.text("1. RESUMEN EJECUTIVO DE SECTORES DE INCENDIO", margin, y);
-  y += 4;
-
-  autoTable(doc, {
-    startY: y,
-    margin: { left: margin, right: margin },
-    theme: "striped",
-    headStyles: {
-      fillColor: [234, 88, 12],
-      textColor: 255,
-      fontSize: 8,
-      fontStyle: "bold",
-    },
-    bodyStyles: { fontSize: 8, textColor: [30, 41, 59] },
-    head: [
-      [
-        "Sector",
-        "Sup. (m²)",
-        "Qf (kg/m²)",
-        "Riesgo",
-        "Resistencia",
-        "Ocup. (N)",
-        "Salida mín.",
-        "Potencial A / B",
-        "Ext. mín.",
-      ],
-    ],
-    body: results.map((r) => [
-      r.sectorName,
-      formatNumber(r.areaM2, 1),
-      formatNumber(r.fireLoadKgM2, 2),
-      `R${r.dominantRisk}`,
-      r.fireResistance,
-      `${r.occupantsCount} pers.`,
-      `${r.exitWidthUnitsRequired} u (${formatNumber(r.minExitWidthMeters, 2)} m)`,
-      `${r.potentialClassA} / ${r.potentialClassB}`,
-      `${r.minExtinguishersByArea} u.`,
-    ]),
-  });
+  // Croquis / Mapa del predio
+  const availableH = pageHeight - y - 20;
+  if (est.sketchDataUrl) {
+    try {
+      const props = doc.getImageProperties(est.sketchDataUrl);
+      const maxW = contentWidth;
+      const maxH = Math.max(42, Math.min(72, availableH));
+      const ratio = Math.min(maxW / props.width, maxH / props.height);
+      const drawW = props.width * ratio;
+      const drawH = props.height * ratio;
+      const drawX = margin + (contentWidth - drawW) / 2;
+      doc.setDrawColor(203, 213, 225);
+      doc.rect(drawX - 0.5, y - 0.5, drawW + 1, drawH + 1);
+      doc.addImage(
+        est.sketchDataUrl,
+        est.sketchDataUrl.includes("image/png") ? "PNG" : "JPEG",
+        drawX,
+        y,
+        drawW,
+        drawH
+      );
+    } catch {
+      // ignore invalid image
+    }
+  } else if (availableH >= 32) {
+    const boxH = Math.min(54, availableH);
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineDashPattern([2, 2], 0);
+    doc.rect(margin, y, contentWidth, boxH);
+    doc.setLineDashPattern([], 0);
+    doc.setFont("helvetica", "italic");
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      "Espacio reservado para croquis / plano de ubicación, matafuegos y vías de evacuación",
+      pageWidth / 2,
+      y + boxH / 2,
+      { align: "center" }
+    );
+  }
 
   // =========================================================================
-  // DESARROLLO DETALLADO POR CADA SECTOR
+  // DESARROLLO DETALLADO POR CADA SECTOR (CARGA DE FUEGO + ESCAPE + S/C/E)
   // =========================================================================
   results.forEach((res, idx) => {
     doc.addPage();
-    y = 20;
+    y = 18;
 
-    doc.setFillColor(248, 250, 252);
-    doc.setDrawColor(203, 213, 225);
-    doc.roundedRect(margin, y - 5, pageWidth - margin * 2, 14, 2, 2, "FD");
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(11.5);
-    doc.setTextColor(15, 23, 42);
-    doc.text(`SECTOR ${idx + 1}: ${res.sectorName.toUpperCase()}`, margin + 4, y + 1.5);
+    y = drawSectionBar(
+      doc,
+      `SECTOR ${idx + 1}: ${res.sectorName.toUpperCase()} — Superficie: ${formatNumber(res.areaM2, 1)} m²`,
+      margin,
+      y,
+      contentWidth
+    );
+
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(8.5);
+    doc.setFontSize(8);
     doc.setTextColor(71, 85, 105);
     doc.text(
-      `Superficie: ${formatNumber(res.areaM2, 2)} m² | Uso: ${res.protectionUseLabel} | ${res.fireResistanceTableUsed}`,
-      margin + 4,
-      y + 6.5
+      `Uso: ${res.protectionUseLabel} | ${res.dominantRiskLabel} | ${res.fireResistanceTableUsed}`,
+      margin,
+      y - 1
     );
-    y += 15;
-
-    // A) Tabla de Materiales y Poder Calorífico
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.5);
-    doc.setTextColor(15, 23, 42);
-    doc.text("A. Inventario de Materiales Combustibles y Cálculo de Carga de Fuego (Punto 1.2)", margin, y);
     y += 3;
+
+    // A) Inventario de Materiales y Carga de Fuego
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text("A. Cálculo de Carga de Fuego (Art. 1.2 — Patrón Madera 18,41 MJ/kg = 4.400 kcal/kg)", margin, y);
+    y += 2.5;
 
     autoTable(doc, {
       startY: y,
@@ -249,19 +477,19 @@ export function generatePdfReport({
       theme: "grid",
       headStyles: { fillColor: [30, 41, 59], fontSize: 7.5 },
       bodyStyles: { fontSize: 7.5 },
-      head: [["Material", "Peso (kg)", "PC (MJ/kg)", "Calor Total (MJ)", "Madera Eq. (kg)", "Riesgo", "Clase"]],
+      head: [["Elemento combustible", "Peso (kg)", "Kcal/kg", "Kcal total", "MJ total", "Madera eq. (kg)", "Riesgo"]],
       body:
         res.materialsBreakdown.length > 0
           ? res.materialsBreakdown.map((m) => [
               m.name,
               formatNumber(m.weightKg, 1),
-              formatNumber(m.calorificValueMJ, 2),
+              formatInteger(mjToKcal(m.calorificValueMJ)),
+              formatInteger(m.totalHeatKcal),
               formatNumber(m.totalHeatMJ, 1),
               formatNumber(m.woodEquivalentKg, 2),
               `R${m.risk}`,
-              `Clase ${m.fireClass}`,
             ])
-          : [["Sin materiales combustibles cargados", "0", "—", "0", "0", `R${res.dominantRisk}`, "—"]],
+          : [["Sin materiales combustibles cargados", "0", "—", "0", "0", "0", `R${res.dominantRisk}`]],
       foot: [
         [
           "TOTAL DEL SECTOR",
@@ -269,91 +497,98 @@ export function generatePdfReport({
             res.materialsBreakdown.reduce((acc, m) => acc + m.weightKg, 0),
             1
           ),
-          `Ref: ${WOOD_CALORIFIC_VALUE_MJ_KG} MJ/kg`,
+          "Ref: 4.400",
+          formatInteger(res.totalHeatKcal),
           formatNumber(res.totalHeatMJ, 1),
           formatNumber(res.totalWoodEquivalentKg, 2),
-          `R${res.dominantRisk}`,
           `${formatNumber(res.fireLoadKgM2, 2)} kg/m²`,
         ],
       ],
       footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold", fontSize: 7.5 },
     });
 
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5;
+    y = getLastTableY(doc, y + 30) + 4;
 
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(51, 65, 85);
-    doc.text(
-      `Fórmula normativa: Qf = Suma(Pi * PCi) / (18,41 MJ/kg * S) = ${formatNumber(res.totalHeatMJ, 2)} MJ / (18,41 * ${formatNumber(res.areaM2, 2)} m²) = ${formatNumber(res.fireLoadKgM2, 2)} kg/m² (${res.fireLoadRangeLabel}). Equivalente calórico: ${formatInteger(res.totalHeatKcal)} kcal.`,
-      margin,
-      y,
-      { maxWidth: pageWidth - margin * 2 }
-    );
-    y += 10;
+    // Cuadro compacto de KPIs del Sector (similar al PDF modelo pág. 3)
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin },
+      theme: "grid",
+      headStyles: { fillColor: [241, 245, 249], textColor: [30, 41, 59], fontSize: 7.5, halign: "center" },
+      bodyStyles: { fontSize: 8.5, fontStyle: "bold", halign: "center", textColor: [15, 23, 42] },
+      head: [
+        [
+          "Carga de fuego (Qf)",
+          "Tramo normativo",
+          "Resistencia (F)",
+          "Potencial A",
+          "Potencial B",
+          "Mataf. requeridos",
+        ],
+      ],
+      body: [
+        [
+          `${formatNumber(res.fireLoadKgM2, 2)} kg/m²`,
+          res.fireLoadRangeLabel,
+          res.fireResistance,
+          res.potentialClassA,
+          res.potentialClassB,
+          `${res.minExtinguishersByArea}`,
+        ],
+      ],
+    });
 
-    // B) Resistencia al Fuego, Escape y Extintores
+    y = getLastTableY(doc, y + 18) + 6;
+
+    // B) Medios de Escape del Sector (Sección 3)
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.5);
+    doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
-    doc.text("B. Resistencia al Fuego, Medios de Escape y Potencial Extintor", margin, y);
-    y += 3;
+    doc.text("B. Medios de Escape y Factor de Ocupación (Anexo VII, Sección 3)", margin, y);
+    y += 2.5;
 
     autoTable(doc, {
       startY: y,
       margin: { left: margin, right: margin },
       theme: "grid",
-      headStyles: { fillColor: [30, 41, 59], fontSize: 8 },
-      bodyStyles: { fontSize: 8 },
-      head: [["Parámetro Normativo", "Resultado", "Referencia Dec. 351/79"]],
+      headStyles: { fillColor: [30, 41, 59], fontSize: 7.5 },
+      bodyStyles: { fontSize: 7.8 },
+      columnStyles: { 0: { fontStyle: "bold", cellWidth: 68 } },
+      head: [["Parámetro (Sección 3 — Dec. 351/79)", "Valor determinado"]],
       body: [
+        ["Uso del local (Art. 3.1.2)", res.occupancyUseLabel],
+        ["Factor de ocupación (X)", `${res.occupancyFactorX} m²/persona`],
+        ["Superficie de piso analizada", `${formatNumber(res.floorAreaM2, 1)} m²`],
         [
-          "Clasificación de Riesgo Dominante",
-          `${res.dominantRiskLabel}${res.isRiskPermittedInActivity ? "" : " — NO PERMITIDO"}`,
-          "Punto 1.5 / Tabla 2.1",
-        ],
-        ["Resistencia al Fuego Exigida (F)", res.fireResistance, res.fireResistanceTableUsed],
-        [
-          "Factor de Ocupación (X) y Ocupantes (N)",
-          `X = ${res.occupancyFactorX} m²/pers. → N = ${res.occupantsCount} personas${res.occupantsDoubledByBasement ? " (duplicado 2º subsuelo)" : ""}`,
-          "Punto 3.1.2",
+          "Ocupantes calculados (N)",
+          `${res.occupantsCount} persona(s)${res.occupantsDoubledByBasement ? " (duplicado en 2º subsuelo o inferior)" : ""}`,
         ],
         [
-          "Unidades de Ancho de Salida (n) y Ancho Mínimo",
-          `n = ${res.exitWidthUnitsRequired} u.a.s. (cálculo: ${res.exitWidthUnitsRaw}) → Ancho mín.: ${formatNumber(res.minExitWidthMeters, 2)} m`,
-          "Punto 3.1.1",
+          "Unidades de ancho de salida (n = N/100)",
+          `${res.exitWidthUnitsRequired} u.a.s. (cálculo directo: ${res.exitWidthUnitsRaw})`,
         ],
+        ["Ancho mínimo requerido (Art. 3.1.1)", `${formatNumber(res.minExitWidthMeters, 2)} m`],
+        ["Medios de escape requeridos (Art. 3.1.3 / 3.2)", `${res.minExitCount} salida(s)`],
         [
-          "Cantidad Mínima de Medios de Escape y Recorrido Máx.",
-          `${res.minExitCount} salida(s) | Distancia máx. permitida: ${res.maxAllowedTravelDistanceM} m`,
-          "Puntos 3.1.3 y 3.2",
-        ],
-        [
-          "Potencial Extintor Mínimo (Clase A / Clase B)",
-          `Clase A: ${res.potentialClassA} | Clase B: ${res.potentialClassB}`,
-          "Sección 4 (Tablas 1 y 2)",
-        ],
-        [
-          "Dotación Mínima de Matafuegos por Superficie",
-          `${res.minExtinguishersByArea} matafuego(s) mínimo (1 c/200 m² o fracción, mín. 1A y 5BC)`,
-          "Punto 7.1.1",
+          "Distancia máxima reglamentaria a salida",
+          `${res.maxAllowedTravelDistanceM} m (Art. 3.2.2 / 3.2.3.2)`,
         ],
       ],
     });
 
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
+    y = getLastTableY(doc, y + 40) + 6;
 
-    // C) Condiciones Específicas S, C, E
-    if (y > pageHeight - 60) {
+    // C) Condiciones Específicas S / C / E
+    if (y > pageHeight - 65) {
       doc.addPage();
-      y = 20;
+      y = 18;
     }
 
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9.5);
+    doc.setFontSize(9);
     doc.setTextColor(15, 23, 42);
-    doc.text("C. Condiciones Específicas de Situación (S), Construcción (C) y Extinción (E)", margin, y);
-    y += 3;
+    doc.text("C. Condiciones de Situación (S), Construcción (C) y Extinción (E)", margin, y);
+    y += 2.5;
 
     const allConditions = [
       ...res.specificConditions.situacion,
@@ -363,17 +598,21 @@ export function generatePdfReport({
 
     const condRows = allConditions.map((c) => [
       c.code,
-      c.type,
-      c.appliesContextually ? "Aplica" : "No Aplica",
+      c.type === "SITUACION"
+        ? "Situación"
+        : c.type === "CONSTRUCCION"
+        ? "Construcción"
+        : "Extinción",
       `${c.text}${c.contextualNote ? `\nObservación: ${c.contextualNote}` : ""}`,
+      c.appliesContextually ? "APLICA" : "NO APLICA",
     ]);
 
     if (res.flammableDepositRuleApplies) {
       condRows.push([
-        "INFLAM.",
-        "EXTINCION",
-        "Aplica",
-        "Cumplirá lo indicado en la reglamentación específica de Depósito de Inflamables (Cuadro de Protección, Riesgo 2).",
+        "INFL.",
+        "Extinción",
+        "Cumplirá lo indicado en la reglamentación específica de Depósito de Inflamables (Riesgo 2).",
+        "APLICA",
       ]);
     }
 
@@ -382,39 +621,39 @@ export function generatePdfReport({
       margin: { left: margin, right: margin },
       theme: "grid",
       headStyles: { fillColor: [30, 41, 59], fontSize: 7.5 },
-      bodyStyles: { fontSize: 7.5 },
+      bodyStyles: { fontSize: 7.3 },
       columnStyles: {
-        0: { cellWidth: 16, fontStyle: "bold" },
-        1: { cellWidth: 26 },
-        2: { cellWidth: 34 },
+        0: { cellWidth: 14, fontStyle: "bold", halign: "center" },
+        1: { cellWidth: 24 },
+        3: { cellWidth: 22, fontStyle: "bold", halign: "center" },
       },
-      head: [["Cód.", "Tipo", "Evaluación", "Exigencia Reglamentaria"]],
+      head: [["Cód.", "Tipo", "Descripción normativa (Decreto 351/79)", "Estado"]],
       body:
         condRows.length > 0
           ? condRows
-          : [["—", "—", "—", "Sin condiciones específicas adicionales en el Cuadro de Protección."]],
+          : [["—", "—", "Sin condiciones específicas adicionales en el Cuadro de Protección.", "—"]],
     });
 
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 7;
+    y = getLastTableY(doc, y + 35) + 5;
 
-    // D) Alertas y Condiciones Generales
+    // Alertas reglamentarias del sector
     if (res.generalAlerts.length > 0) {
-      if (y > pageHeight - 50) {
+      if (y > pageHeight - 45) {
         doc.addPage();
-        y = 20;
+        y = 18;
       }
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(9.5);
+      doc.setFontSize(8.5);
       doc.setTextColor(15, 23, 42);
-      doc.text("D. Verificaciones Generales y Observaciones Críticas", margin, y);
-      y += 3;
+      doc.text("Observaciones y Verificaciones Generales del Sector", margin, y);
+      y += 2.5;
 
       autoTable(doc, {
         startY: y,
         margin: { left: margin, right: margin },
         theme: "striped",
-        headStyles: { fillColor: [71, 85, 105], fontSize: 7.5 },
-        bodyStyles: { fontSize: 7.5 },
+        headStyles: { fillColor: [71, 85, 105], fontSize: 7.3 },
+        bodyStyles: { fontSize: 7.3 },
         columnStyles: { 0: { cellWidth: 28, fontStyle: "bold" } },
         head: [["Referencia", "Observación / Requisito"]],
         body: res.generalAlerts.map((a) => [a.article, `${a.title}: ${a.description}`]),
@@ -423,44 +662,178 @@ export function generatePdfReport({
   });
 
   // =========================================================================
-  // BLOQUE DE FIRMAS AL FINAL
+  // PÁGINA FINAL: RESULTADOS CONSOLIDADOS Y CONCLUSIONES
   // =========================================================================
-  const finalY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 180;
-  let sigY = finalY + 18;
-  if (sigY > pageHeight - 40) {
-    doc.addPage();
-    sigY = 35;
-  }
+  doc.addPage();
+  y = 18;
 
-  doc.setDrawColor(100, 116, 139);
-  doc.line(margin + 10, sigY + 14, margin + 75, sigY + 14);
-  doc.line(pageWidth - margin - 75, sigY + 14, pageWidth - margin - 10, sigY + 14);
-
-  doc.setFontSize(8.5);
   doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
-  doc.text(project.professional.fullName || "Profesional de Higiene y Seguridad", margin + 42.5, sigY + 19, {
-    align: "center",
+  doc.text("RESULTADOS DEL ESTUDIO", margin, y);
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.5);
+  doc.line(margin, y + 1.5, pageWidth - margin, y + 1.5);
+  y += 5;
+
+  // Tabla consolidada Carga de Fuego y Extintores
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontSize: 7.8, halign: "center" },
+    bodyStyles: { fontSize: 8, halign: "center" },
+    footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold", fontSize: 8, halign: "center" },
+    head: [["Sector", "m²", "Qf (kg/m²)", "Tramo", "F", "Pot. A", "Pot. B", "Mataf. req."]],
+    body: results.map((r) => [
+      r.sectorName,
+      formatNumber(r.areaM2, 0),
+      formatNumber(r.fireLoadKgM2, 2),
+      r.fireLoadRangeLabel,
+      r.fireResistance,
+      r.potentialClassA,
+      r.potentialClassB,
+      `${r.minExtinguishersByArea}`,
+    ]),
+    foot: [
+      [
+        "TOTAL MATAFUEGOS REQUERIDOS SEGÚN CÁLCULO",
+        `${formatNumber(totalAnalyzedArea, 0)}`,
+        "—",
+        "—",
+        "—",
+        "—",
+        "—",
+        `${totalExtinguishers}`,
+      ],
+    ],
   });
-  doc.text("Responsable del Establecimiento", pageWidth - margin - 42.5, sigY + 19, {
-    align: "center",
+
+  y = getLastTableY(doc, y + 35) + 6;
+
+  // Tabla consolidada Medios de Escape
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    headStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontSize: 7.8, halign: "center" },
+    bodyStyles: { fontSize: 8, halign: "center" },
+    footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold", fontSize: 8, halign: "center" },
+    head: [["Sector / Zona", "Ocupantes (N)", "Unidades ancho (n)", "Ancho mínimo", "Medios de escape"]],
+    body: results.map((r) => [
+      r.sectorName,
+      `${r.occupantsCount}`,
+      `${r.exitWidthUnitsRequired}`,
+      `${formatNumber(r.minExitWidthMeters, 2)} m`,
+      `${r.minExitCount}`,
+    ]),
+    foot: [["TOTAL OCUPANTES", `${totalOccupants}`, "—", "—", "—"]],
   });
+
+  y = getLastTableY(doc, y + 35) + 8;
+
+  // CONCLUSIONES
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(15, 23, 42);
+  doc.text("CONCLUSIONES", margin, y);
+  doc.line(margin, y + 1.5, pageWidth - margin, y + 1.5);
+  y += 5;
+
+  const conclusionRows: [string, string][] = [];
+  results.forEach((r, idx) => {
+    const rawSector = project.sectors[idx];
+    const surveyed = rawSector?.surveyedExtinguishers;
+    const extStatus =
+      surveyed !== undefined
+        ? surveyed >= r.minExtinguishersByArea
+          ? `CUMPLE (${surveyed} relevados / req. ${r.minExtinguishersByArea})`
+          : `NO CUMPLE (${surveyed} relevados / req. ${r.minExtinguishersByArea})`
+        : `Requerido: ${r.minExtinguishersByArea} matafuego(s) (${r.potentialClassA} / ${r.potentialClassB})`;
+
+    conclusionRows.push([
+      `Cantidad de extintores — ${r.sectorName} (Art. 7.1.1)`,
+      extStatus,
+    ]);
+    conclusionRows.push([
+      `Medios de escape — ${r.sectorName} (Art. 3.1 / 3.2)`,
+      `${r.minExitCount} medio(s) · Ancho mínimo: ${formatNumber(r.minExitWidthMeters, 2)} m (${r.occupantsCount} ocup.)`,
+    ]);
+
+    const sCodes = r.specificConditions.situacion
+      .filter((c) => c.appliesContextually)
+      .map((c) => c.code);
+    const cCodes = r.specificConditions.construccion
+      .filter((c) => c.appliesContextually)
+      .map((c) => c.code);
+    const eCodes = r.specificConditions.extincion
+      .filter((c) => c.appliesContextually)
+      .map((c) => c.code);
+
+    if (sCodes.length) {
+      conclusionRows.push([`Condiciones de Situación (S) — ${r.sectorName}`, `${sCodes.join(", ")} — APLICA`]);
+    }
+    if (cCodes.length) {
+      conclusionRows.push([`Condiciones de Construcción (C) — ${r.sectorName}`, `${cCodes.join(", ")} — APLICA`]);
+    }
+    if (eCodes.length) {
+      conclusionRows.push([`Condiciones de Extinción (E) — ${r.sectorName}`, `${eCodes.join(", ")} — APLICA`]);
+    }
+  });
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    styles: { fontSize: 8, cellPadding: 2.3 },
+    columnStyles: {
+      0: { fontStyle: "bold", cellWidth: 92 },
+      1: { halign: "center", fontStyle: "bold" },
+    },
+    body: conclusionRows,
+  });
+
+  y = getLastTableY(doc, y + 40) + 7;
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
+  doc.setFontSize(8.5);
+  doc.setTextColor(30, 41, 59);
+  const summaryNarrative = `El estudio comprende ${results.length} sector(es) con una superficie analizada de ${formatNumber(totalAnalyzedArea, 1)} m², un total de ${totalOccupants} ocupante(s) y una dotación mínima de ${totalExtinguishers} matafuego(s) acorde a las clases de fuego y potenciales determinados por el Decreto Nº 351/79.`;
+  const sumLines = doc.splitTextToSize(summaryNarrative, contentWidth);
+  doc.text(sumLines, margin, y);
+  y += sumLines.length * 4.2 + 4;
+
+  doc.setFont("helvetica", "italic");
+  doc.setFontSize(7.8);
+  doc.setTextColor(100, 116, 139);
+  const legalClosing =
+    "El presente informe determina los requerimientos mínimos según Decreto Nº 351/79. La verificación final in situ y la firma del profesional matriculado certifican la adecuación del establecimiento a la normativa vigente.";
+  const closingLines = doc.splitTextToSize(legalClosing, contentWidth);
+  doc.text(closingLines, margin, y);
+
+  let sigY = y + closingLines.length * 4 + 22;
+  if (sigY > pageHeight - 30) {
+    doc.addPage();
+    sigY = 40;
+  }
+
+  // Doble firma: Profesional + Responsable del Establecimiento
+  drawSignatureBlock(doc, project, margin + 40, sigY);
+  doc.setDrawColor(51, 65, 85);
+  doc.setLineWidth(0.4);
+  doc.line(pageWidth - margin - 72, sigY, pageWidth - margin - 8, sigY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text("Responsable del Establecimiento", pageWidth - margin - 40, sigY + 4.5, {
+    align: "center",
+  });
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.8);
   doc.setTextColor(71, 85, 105);
-  doc.text(
-    `${project.professional.title || "Lic. en HyS"} — Mat. ${project.professional.registrationNumber || "___________"}`,
-    margin + 42.5,
-    sigY + 23.5,
-    { align: "center" }
-  );
-  doc.text(
-    project.establishment.businessName || "Firma y Aclaración",
-    pageWidth - margin - 42.5,
-    sigY + 23.5,
-    { align: "center" }
-  );
+  doc.text(est.businessName || "Firma y aclaración", pageWidth - margin - 40, sigY + 8.5, {
+    align: "center",
+  });
 
   // Aplicar marca de agua y paginación en todas las páginas
   const totalPages = doc.getNumberOfPages();
@@ -468,7 +841,7 @@ export function generatePdfReport({
     drawWatermarkAndFooter(i, totalPages);
   }
 
-  const safeFileName = (project.establishment.businessName || project.name || "estudio-carga-fuego")
+  const safeFileName = (est.businessName || project.name || "estudio-carga-fuego")
     .toLowerCase()
     .replace(/[^a-z0-9]+/gi, "-")
     .replace(/^-|-$/g, "");

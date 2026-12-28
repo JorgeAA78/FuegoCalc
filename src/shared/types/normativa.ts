@@ -105,6 +105,7 @@ export interface SectorInput {
   hasFuelDispensing?: boolean; // Solo para Estación de Servicio / Garaje (nota C8)
   hasFlammableLiquidOver1m2?: boolean; // Excepción Tabla 2 (4.2)
   hasLiquidStorageOver3000L?: boolean; // Para verificación C7
+  surveyedExtinguishers?: number; // Matafuegos relevados existentes (para CUMPLE / NO CUMPLE)
   materials: MaterialEntry[];
 }
 
@@ -119,14 +120,19 @@ export interface ProfessionalProfile {
 }
 
 export interface EstablishmentInfo {
+  reportNumber: string; // Nº de informe (ej: IF-FC-2026-001)
   businessName: string; // Razón social
   cuit: string;
+  siteName: string; // Establecimiento / Planta
+  totalCoveredAreaM2?: number; // Superficie total cubierta del establecimiento (m2)
   address: string;
+  postalCode: string; // Código postal (CP)
   city: string;
   province: string;
   activityDescription: string;
   artName: string; // ART (Aseguradora de Riesgos del Trabajo)
   studyDate: string; // YYYY-MM-DD
+  sketchDataUrl?: string; // Croquis / plano / mapa de ubicación del predio
 }
 
 export interface ProjectData {

@@ -5,6 +5,7 @@ import {
   HeadingLevel,
   ImageRun,
   Packer,
+  PageBreak,
   Paragraph,
   ShadingType,
   Table,
@@ -14,16 +15,34 @@ import {
   WidthType,
 } from "docx";
 import type { ProjectData, SectorCalculationResult } from "@/shared/types/normativa";
-import { formatInteger, formatNumber } from "@/shared/utils/formatters";
+import { formatInteger, formatNumber, mjToKcal } from "@/shared/utils/formatters";
 import { WOOD_CALORIFIC_VALUE_MJ_KG } from "@/shared/data/normativeTables";
 
-function makeCell(text: string, options?: { bold?: boolean; header?: boolean; widthPct?: number }) {
+const IRAM_AND_LEGAL_NORMS = [
+  "Ley Nacional Nº 19.587 – Decreto Reglamentario Nº 351/79 – Higiene y Seguridad en el Trabajo",
+  "Decreto Nº 351/79 – Anexo VII, Capítulo 18 – Protección contra Incendios (Secciones 1 a 7)",
+  "Art. 3.1 / 3.2.1 / 3.2.2 / 3.2.3 – Factor de ocupación, medios de escape, distancias y escaleras",
+  "IRAM 3523 – Extintores a base de polvo bajo presión, manuales",
+  "IRAM 3550 – Extintores a base de polvo bajo presión, sobre ruedas",
+  "IRAM 3509 – Extintores a base de CO₂, manuales",
+  "IRAM 3565 – Extintores a base de CO₂, sobre ruedas",
+  "IRAM 3525 – Extintores a base de agua bajo presión, manuales",
+  "IRAM 3542 – Ensayo de Potencial extintor clase A",
+  "IRAM 3543 – Ensayo de Potencial extintor clase B",
+];
+
+function makeCell(
+  text: string,
+  options?: { bold?: boolean; header?: boolean; shade?: string; widthPct?: number }
+) {
   return new TableCell({
     width: options?.widthPct
       ? { size: options.widthPct, type: WidthType.PERCENTAGE }
       : undefined,
     shading: options?.header
       ? { type: ShadingType.SOLID, color: "1E293B", fill: "1E293B" }
+      : options?.shade
+      ? { type: ShadingType.SOLID, color: options.shade, fill: options.shade }
       : undefined,
     margins: { top: 80, bottom: 80, left: 110, right: 110 },
     children: [
@@ -33,7 +52,7 @@ function makeCell(text: string, options?: { bold?: boolean; header?: boolean; wi
             text,
             bold: options?.bold || options?.header,
             color: options?.header ? "FFFFFF" : "1E293B",
-            size: options?.header ? 18 : 18,
+            size: 18,
             font: "Calibri",
           }),
         ],
@@ -68,32 +87,35 @@ function makeSimpleTable(headers: string[], rows: string[][]): Table {
   });
 }
 
-async function buildLogoParagraph(logoDataUrl?: string): Promise<Paragraph | null> {
-  if (!logoDataUrl || !logoDataUrl.startsWith("data:image/")) return null;
+async function buildImageParagraph(
+  dataUrl: string | undefined,
+  maxW: number,
+  maxH: number
+): Promise<Paragraph | null> {
+  if (!dataUrl || !dataUrl.startsWith("data:image/")) return null;
   try {
-    const res = await fetch(logoDataUrl);
+    const res = await fetch(dataUrl);
     const buffer = await res.arrayBuffer();
+    const isJpeg = dataUrl.includes("image/jpeg") || dataUrl.includes("image/jpg");
     const dims = await new Promise<{ w: number; h: number }>((resolve) => {
       const img = new Image();
       img.onload = () => {
-        const maxW = 160;
-        const maxH = 60;
         const scale = Math.min(maxW / img.width, maxH / img.height, 1);
         resolve({
           w: Math.max(20, Math.round(img.width * scale)),
           h: Math.max(20, Math.round(img.height * scale)),
         });
       };
-      img.onerror = () => resolve({ w: 120, h: 48 });
-      img.src = logoDataUrl;
+      img.onerror = () => resolve({ w: Math.min(maxW, 200), h: Math.min(maxH, 100) });
+      img.src = dataUrl;
     });
 
     return new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 160 },
+      spacing: { before: 120, after: 160 },
       children: [
         new ImageRun({
-          type: "png",
+          type: isJpeg ? "jpg" : "png",
           data: new Uint8Array(buffer),
           transformation: { width: dims.w, height: dims.h },
         }),
@@ -108,16 +130,34 @@ export async function generateWordReport(
   project: ProjectData,
   results: SectorCalculationResult[]
 ): Promise<void> {
-  const logoParagraph = await buildLogoParagraph(project.professional.logoDataUrl);
+  const est = project.establishment;
+  const prof = project.professional;
+  const reportNumber =
+    est.reportNumber?.trim() || `IF-FC-${new Date().getFullYear()}-001`;
+  const totalArea = results.reduce((acc, r) => acc + r.areaM2, 0);
+  const totalOccupants = results.reduce((acc, r) => acc + r.occupantsCount, 0);
+  const totalExtinguishers = results.reduce((acc, r) => acc + r.minExtinguishersByArea, 0);
+  const sectorNames = results.map((r) => r.sectorName).join(", ");
+  const fullAddress = [
+    est.address,
+    est.city,
+    est.province,
+    est.postalCode ? `CP ${est.postalCode}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const logoParagraph = await buildImageParagraph(prof.logoDataUrl, 160, 60);
+  const sketchParagraph = await buildImageParagraph(est.sketchDataUrl, 520, 260);
 
   const children: (Paragraph | Table)[] = [
     ...(logoParagraph ? [logoParagraph] : []),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 100 },
+      spacing: { after: 80 },
       children: [
         new TextRun({
-          text: "ESTUDIO TÉCNICO DE CARGA DE FUEGO",
+          text: "CÁLCULO DE CARGA DE FUEGO Y MEDIOS DE ESCAPE",
           bold: true,
           size: 32,
           color: "0F172A",
@@ -127,10 +167,22 @@ export async function generateWordReport(
     }),
     new Paragraph({
       alignment: AlignmentType.CENTER,
-      spacing: { after: 300 },
+      spacing: { after: 80 },
       children: [
         new TextRun({
-          text: "Ley Nº 19.587 — Decreto Reglamentario Nº 351/79 — Anexo VII — Capítulo 18 (Protección contra Incendios)",
+          text: "Decreto Nº 351/79 – Anexo VII, Capítulo 18 (Secciones 1 a 7) · Ley Nacional Nº 19.587",
+          size: 20,
+          color: "475569",
+          font: "Calibri",
+        }),
+      ],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 280 },
+      children: [
+        new TextRun({
+          text: reportNumber,
           size: 20,
           color: "EA580C",
           bold: true,
@@ -140,96 +192,175 @@ export async function generateWordReport(
     }),
     new Paragraph({
       heading: HeadingLevel.HEADING_2,
-      spacing: { before: 120, after: 120 },
-      children: [new TextRun({ text: "1. Datos del Establecimiento y Profesional Actuante", font: "Calibri" })],
+      spacing: { before: 120, after: 100 },
+      children: [new TextRun({ text: "DATOS DEL ESTABLECIMIENTO", font: "Calibri" })],
     }),
     makeSimpleTable(
-      ["Datos del Establecimiento", "Profesional Actuante"],
+      ["Campo", "Detalle", "Campo", "Detalle"],
       [
+        ["Razón social", est.businessName || "No especificada", "CUIT", est.cuit || "S/D"],
+        ["Dirección", est.address || "S/D", "Localidad", est.city || "S/D"],
+        ["Provincia", est.province || "S/D", "CP", est.postalCode || "S/D"],
         [
-          `Razón Social: ${project.establishment.businessName || "No especificado"} | CUIT: ${project.establishment.cuit || "S/D"} | Domicilio: ${project.establishment.address || "S/D"} (${project.establishment.city || "S/D"}, ${project.establishment.province || "S/D"}) | Actividad: ${project.establishment.activityDescription || "No especificada"} | ART: ${project.establishment.artName || "S/D"} | Fecha: ${project.establishment.studyDate || new Date().toISOString().slice(0, 10)}`,
-          `Profesional: ${project.professional.fullName || "No especificado"} | Título: ${project.professional.title || "Lic. en HyS"} | Matrícula: ${project.professional.registrationNumber || "S/D"} | Estudio: ${project.professional.companyName || "Independiente"} | Email: ${project.professional.email || "S/D"} | Tel.: ${project.professional.phone || "S/D"}`,
+          "Establecimiento",
+          est.siteName || "Sede Única",
+          "Sup. total cubierta",
+          est.totalCoveredAreaM2
+            ? `${formatNumber(est.totalCoveredAreaM2, 0)} m²`
+            : `${formatNumber(totalArea, 0)} m²`,
         ],
+        ["Actividad", est.activityDescription || "No especificada", "Fecha", est.studyDate || ""],
+        ["ART", est.artName || "S/D", "Profesional", `${prof.fullName || prof.title} (Mat. ${prof.registrationNumber || "S/D"})`],
       ]
     ),
     new Paragraph({
       heading: HeadingLevel.HEADING_2,
-      spacing: { before: 260, after: 120 },
-      children: [new TextRun({ text: "2. Resumen General de Sectores de Incendio", font: "Calibri" })],
+      spacing: { before: 240, after: 80 },
+      children: [new TextRun({ text: "OBJETIVO", font: "Calibri" })],
+    }),
+    new Paragraph({
+      spacing: { after: 140 },
+      children: [
+        new TextRun({
+          text: "El presente informe técnico tiene como objetivo determinar la carga de fuego, resistencia al fuego (F), potencial extintor, cantidad de matafuegos, unidades de ancho de salida, medios de escape y condiciones específicas de situación (S), construcción (C) y extinción (E), conforme al Decreto Nº 351/79, reglamentario de la Ley Nacional Nº 19.587 (Anexo VII, Capítulo 18).",
+          font: "Calibri",
+          size: 20,
+        }),
+      ],
+    }),
+    new Paragraph({
+      heading: HeadingLevel.HEADING_2,
+      spacing: { before: 180, after: 80 },
+      children: [new TextRun({ text: "ALCANCE", font: "Calibri" })],
+    }),
+    new Paragraph({
+      spacing: { after: 160 },
+      children: [
+        new TextRun({
+          text: `El análisis abarca ${results.length} sector(es) de incendio (${sectorNames}) con una superficie total analizada de ${formatNumber(totalArea, 2)} m² y ${totalOccupants} ocupante(s). Se aplica la metodología del Art. 1.2 con madera patrón de ${WOOD_CALORIFIC_VALUE_MJ_KG} MJ/kg (4.400 kcal/kg) y la Sección 3 (Arts. 3.1 y 3.2) para medios de escape.`,
+          font: "Calibri",
+          size: 20,
+        }),
+      ],
+    }),
+    new Paragraph({ children: [new PageBreak()] }),
+    new Paragraph({
+      heading: HeadingLevel.HEADING_2,
+      spacing: { before: 80, after: 80 },
+      children: [new TextRun({ text: "INTRODUCCIÓN", font: "Calibri" })],
+    }),
+    new Paragraph({
+      spacing: { after: 140 },
+      children: [
+        new TextRun({
+          text: "La carga de fuego se define como el peso en madera por unidad de superficie (kg/m²) capaz de desarrollar una cantidad de calor equivalente a la de los materiales contenidos en el sector de incendio (patrón madera: 18,41 MJ/kg = 4.400 kcal/kg). Los medios de escape constituyen las vías que garantizan una evacuación rápida y segura calculadas mediante el factor de ocupación (Art. 3.1.2) y las unidades de ancho de salida (n = N/100).",
+          font: "Calibri",
+          size: 20,
+        }),
+      ],
+    }),
+    new Paragraph({
+      heading: HeadingLevel.HEADING_2,
+      spacing: { before: 160, after: 80 },
+      children: [new TextRun({ text: "LEGISLACIÓN Y NORMATIVAS", font: "Calibri" })],
+    }),
+    ...IRAM_AND_LEGAL_NORMS.map(
+      (norm) =>
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 40 },
+          children: [new TextRun({ text: norm, font: "Calibri", size: 19 })],
+        })
+    ),
+    new Paragraph({
+      heading: HeadingLevel.HEADING_2,
+      spacing: { before: 200, after: 100 },
+      children: [new TextRun({ text: "UBICACIÓN DEL PREDIO, DESCRIPCIÓN Y CROQUIS", font: "Calibri" })],
     }),
     makeSimpleTable(
-      ["Sector", "Sup. (m²)", "Qf (kg/m²)", "Riesgo", "F", "Ocupantes", "Ancho Salida", "Potencial A / B", "Matafuegos"],
-      results.map((r) => [
-        r.sectorName,
-        formatNumber(r.areaM2, 1),
-        formatNumber(r.fireLoadKgM2, 2),
-        `R${r.dominantRisk}`,
-        r.fireResistance,
-        `${r.occupantsCount}`,
-        `${r.exitWidthUnitsRequired} u (${formatNumber(r.minExitWidthMeters, 2)} m)`,
-        `${r.potentialClassA} / ${r.potentialClassB}`,
-        `${r.minExtinguishersByArea} u.`,
-      ])
+      ["Dato del Predio", "Descripción"],
+      [
+        ["Razón social", est.businessName || "No especificada"],
+        ["Establecimiento / Planta", est.siteName || "Sede Única"],
+        ["Dirección completa", fullAddress || "S/D"],
+        ["Superficie total cubierta", est.totalCoveredAreaM2 ? `${formatNumber(est.totalCoveredAreaM2, 0)} m²` : `${formatNumber(totalArea, 1)} m²`],
+        ["Sectores analizados", `${results.length} sector(es): ${sectorNames}`],
+        ["Total de ocupantes (N)", `${totalOccupants} persona(s)`],
+      ]
     ),
+    ...(sketchParagraph
+      ? [sketchParagraph]
+      : [
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 180, after: 180 },
+            children: [
+              new TextRun({
+                text: "[ Espacio reservado para insertar croquis / plano de ubicación, matafuegos y vías de evacuación ]",
+                italics: true,
+                color: "64748B",
+                font: "Calibri",
+                size: 19,
+              }),
+            ],
+          }),
+        ]),
   ];
 
+  // Desarrollo por sector
   results.forEach((res, index) => {
     children.push(
+      new Paragraph({ children: [new PageBreak()] }),
       new Paragraph({
         heading: HeadingLevel.HEADING_2,
-        spacing: { before: 320, after: 100 },
+        spacing: { before: 80, after: 100 },
         children: [
           new TextRun({
-            text: `3.${index + 1}. Desarrollo del Sector: ${res.sectorName}`,
+            text: `SECTOR ${index + 1}: ${res.sectorName} — Superficie: ${formatNumber(res.areaM2, 1)} m²`,
             font: "Calibri",
-          }),
-        ],
-      }),
-      new Paragraph({
-        spacing: { after: 120 },
-        children: [
-          new TextRun({
-            text: `Superficie de cálculo: ${formatNumber(res.areaM2, 2)} m² | Uso según Cuadro de Protección: ${res.protectionUseLabel} | Ventilación: ${res.fireResistanceTableUsed}.`,
-            font: "Calibri",
-            size: 20,
           }),
         ],
       }),
       makeSimpleTable(
-        ["Material Combustible", "Peso (kg)", "PC (MJ/kg)", "Calor Total (MJ)", "Madera Eq. (kg)", "Riesgo", "Clase"],
+        ["Elemento combustible", "Peso (kg)", "Kcal/kg", "Kcal total", "MJ total", "Madera eq. (kg)", "Riesgo"],
         res.materialsBreakdown.length > 0
           ? res.materialsBreakdown.map((m) => [
               m.name,
               formatNumber(m.weightKg, 1),
-              formatNumber(m.calorificValueMJ, 2),
+              formatInteger(mjToKcal(m.calorificValueMJ)),
+              formatInteger(m.totalHeatKcal),
               formatNumber(m.totalHeatMJ, 1),
               formatNumber(m.woodEquivalentKg, 2),
               `R${m.risk}`,
-              `Clase ${m.fireClass}`,
             ])
-          : [["Sin materiales combustibles cargados", "0", "—", "0", "0", `R${res.dominantRisk}`, "—"]]
+          : [["Sin materiales combustibles cargados", "0", "—", "0", "0", "0", `R${res.dominantRisk}`]]
       ),
       new Paragraph({
-        spacing: { before: 120, after: 140 },
+        spacing: { before: 120, after: 120 },
         children: [
           new TextRun({
-            text: `Cálculo de Carga de Fuego (Punto 1.2): Qf = ${formatNumber(res.totalHeatMJ, 2)} MJ / (${WOOD_CALORIFIC_VALUE_MJ_KG} MJ/kg × ${formatNumber(res.areaM2, 2)} m²) = ${formatNumber(res.fireLoadKgM2, 2)} kg/m² (${res.fireLoadRangeLabel}). Calor total equivalente: ${formatInteger(res.totalHeatKcal)} kcal.`,
+            text: `Carga de Fuego: Qf = ${formatNumber(res.fireLoadKgM2, 2)} kg/m² (${res.fireLoadRangeLabel}) | Resistencia: ${res.fireResistance} | Potencial: ${res.potentialClassA} / ${res.potentialClassB} | Matafuegos mín.: ${res.minExtinguishersByArea}.`,
             bold: true,
             font: "Calibri",
             size: 19,
           }),
         ],
       }),
+      new Paragraph({
+        heading: HeadingLevel.HEADING_3,
+        spacing: { before: 140, after: 80 },
+        children: [new TextRun({ text: "Medios de Escape (Sección 3)", font: "Calibri" })],
+      }),
       makeSimpleTable(
-        ["Parámetro Normativo", "Resultado Determinado", "Referencia"],
+        ["Parámetro", "Valor determinado"],
         [
-          ["Riesgo Dominante", res.dominantRiskLabel, "Punto 1.5 / Tabla 2.1"],
-          ["Resistencia al Fuego (F)", res.fireResistance, res.fireResistanceTableUsed],
-          ["Factor de Ocupación y Ocupantes", `X = ${res.occupancyFactorX} m²/pers. → N = ${res.occupantsCount} pers.`, "Punto 3.1.2"],
-          ["Unidades de Ancho de Salida", `n = ${res.exitWidthUnitsRequired} u.a.s. → ${formatNumber(res.minExitWidthMeters, 2)} m`, "Punto 3.1.1"],
-          ["Cantidad de Salidas y Recorrido Máx.", `${res.minExitCount} salida(s) | Máx. ${res.maxAllowedTravelDistanceM} m`, "Puntos 3.1.3 y 3.2"],
-          ["Potencial Extintor Mínimo", `Clase A: ${res.potentialClassA} | Clase B: ${res.potentialClassB}`, "Tablas 1 y 2"],
-          ["Dotación Mínima de Matafuegos", `${res.minExtinguishersByArea} unidad(es) (1 c/200 m² o fracción)`, "Punto 7.1.1"],
+          ["Uso del local (Art. 3.1.2)", res.occupancyUseLabel],
+          ["Factor de ocupación (X)", `${res.occupancyFactorX} m²/persona`],
+          ["Ocupantes calculados (N)", `${res.occupantsCount} persona(s)`],
+          ["Unidades de ancho de salida (n)", `${res.exitWidthUnitsRequired} u.a.s.`],
+          ["Ancho mínimo requerido (Art. 3.1.1)", `${formatNumber(res.minExitWidthMeters, 2)} m`],
+          ["Medios de escape requeridos", `${res.minExitCount} salida(s)`],
+          ["Distancia máxima permitida", `${res.maxAllowedTravelDistanceM} m`],
         ]
       )
     );
@@ -243,31 +374,99 @@ export async function generateWordReport(
     children.push(
       new Paragraph({
         heading: HeadingLevel.HEADING_3,
-        spacing: { before: 200, after: 100 },
-        children: [
-          new TextRun({
-            text: `Condiciones Específicas S / C / E — ${res.sectorName}`,
-            font: "Calibri",
-          }),
-        ],
+        spacing: { before: 180, after: 80 },
+        children: [new TextRun({ text: `Condiciones Específicas S / C / E — ${res.sectorName}`, font: "Calibri" })],
       }),
       makeSimpleTable(
-        ["Código", "Categoría", "Estado", "Detalle Reglamentario"],
+        ["Cód.", "Tipo", "Descripción normativa (Decreto 351/79)", "Estado"],
         allConds.length > 0
           ? allConds.map((c) => [
               c.code,
-              c.type,
-              c.appliesContextually ? "Aplica" : "No Aplica",
+              c.type === "SITUACION"
+                ? "Situación"
+                : c.type === "CONSTRUCCION"
+                ? "Construcción"
+                : "Extinción",
               `${c.text}${c.contextualNote ? ` — Nota: ${c.contextualNote}` : ""}`,
+              c.appliesContextually ? "APLICA" : "NO APLICA",
             ])
-          : [["—", "—", "—", "Sin condiciones específicas adicionales."]]
+          : [["—", "—", "Sin condiciones específicas adicionales.", "—"]]
       )
     );
   });
 
+  // Resultados consolidados y Conclusiones
+  const conclusionRows: string[][] = [];
+  results.forEach((r, idx) => {
+    const surveyed = project.sectors[idx]?.surveyedExtinguishers;
+    const extLabel =
+      surveyed !== undefined
+        ? surveyed >= r.minExtinguishersByArea
+          ? `CUMPLE (${surveyed} relevados / req. ${r.minExtinguishersByArea})`
+          : `NO CUMPLE (${surveyed} relevados / req. ${r.minExtinguishersByArea})`
+        : `Requerido: ${r.minExtinguishersByArea} matafuego(s)`;
+
+    conclusionRows.push([`Cantidad de extintores — ${r.sectorName} (Art. 7.1.1)`, extLabel]);
+    conclusionRows.push([
+      `Medios de escape — ${r.sectorName} (Art. 3.1 / 3.2)`,
+      `${r.minExitCount} medio(s) · Ancho mínimo: ${formatNumber(r.minExitWidthMeters, 2)} m`,
+    ]);
+  });
+
   children.push(
+    new Paragraph({ children: [new PageBreak()] }),
     new Paragraph({
-      spacing: { before: 480, after: 80 },
+      heading: HeadingLevel.HEADING_2,
+      spacing: { before: 80, after: 100 },
+      children: [new TextRun({ text: "RESULTADOS CONSOLIDADOS Y CONCLUSIONES", font: "Calibri" })],
+    }),
+    makeSimpleTable(
+      ["Sector", "m²", "Qf (kg/m²)", "F", "Ocupantes (N)", "Ancho mín.", "Salidas", "Potencial A / B", "Mataf."],
+      [
+        ...results.map((r) => [
+          r.sectorName,
+          formatNumber(r.areaM2, 0),
+          formatNumber(r.fireLoadKgM2, 2),
+          r.fireResistance,
+          `${r.occupantsCount}`,
+          `${formatNumber(r.minExitWidthMeters, 2)} m`,
+          `${r.minExitCount}`,
+          `${r.potentialClassA} / ${r.potentialClassB}`,
+          `${r.minExtinguishersByArea}`,
+        ]),
+        [
+          "TOTALES",
+          formatNumber(totalArea, 0),
+          "—",
+          "—",
+          `${totalOccupants}`,
+          "—",
+          "—",
+          "—",
+          `${totalExtinguishers}`,
+        ],
+      ]
+    ),
+    new Paragraph({
+      heading: HeadingLevel.HEADING_3,
+      spacing: { before: 200, after: 80 },
+      children: [new TextRun({ text: "Conclusiones", font: "Calibri" })],
+    }),
+    makeSimpleTable(["Ítem verificado", "Resultado / Cumplimiento"], conclusionRows),
+    new Paragraph({
+      spacing: { before: 160, after: 120 },
+      children: [
+        new TextRun({
+          text: "El presente informe determina los requerimientos mínimos según Decreto Nº 351/79. La verificación final in situ y la firma del profesional matriculado certifican la adecuación del establecimiento a la normativa vigente.",
+          italics: true,
+          color: "64748B",
+          font: "Calibri",
+          size: 18,
+        }),
+      ],
+    }),
+    new Paragraph({
+      spacing: { before: 420, after: 80 },
       alignment: AlignmentType.CENTER,
       children: [
         new TextRun({
@@ -281,7 +480,7 @@ export async function generateWordReport(
       alignment: AlignmentType.CENTER,
       children: [
         new TextRun({
-          text: `${project.professional.fullName || "Profesional de Higiene y Seguridad"} (Mat. ${project.professional.registrationNumber || "S/D"})          Responsable del Establecimiento`,
+          text: `${prof.fullName || prof.title || "Profesional de Higiene y Seguridad"} (Mat. ${prof.registrationNumber || "S/D"})          Responsable del Establecimiento`,
           font: "Calibri",
           size: 18,
           bold: true,
@@ -297,7 +496,7 @@ export async function generateWordReport(
   const blob = await Packer.toBlob(doc);
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
-  const safeFileName = (project.establishment.businessName || project.name || "estudio-carga-fuego")
+  const safeFileName = (est.businessName || project.name || "estudio-carga-fuego")
     .toLowerCase()
     .replace(/[^a-z0-9]+/gi, "-")
     .replace(/^-|-$/g, "");

@@ -19,14 +19,19 @@ import type { ProjectData, SectorInput } from "@/shared/types/normativa";
 interface SavedCloudProject {
   id: string;
   name: string;
+  report_number: string;
   business_name: string;
   cuit: string;
+  site_name: string;
+  total_covered_area_m2: number | null;
   address: string;
+  postal_code: string;
   city: string;
   province: string;
   activity_description: string;
   art_name: string;
   study_date: string;
+  sketch_url: string | null;
   sectors: SectorInput[];
   is_pro_unlocked: boolean;
   unlocked_business_name: string | null;
@@ -59,7 +64,7 @@ export function CloudProjectsBar({
     const { data, error } = await supabase
       .from("fc_projects")
       .select(
-        "id, name, business_name, cuit, address, city, province, activity_description, art_name, study_date, sectors, is_pro_unlocked, unlocked_business_name, unlocked_cuit, updated_at"
+        "id, name, report_number, business_name, cuit, site_name, total_covered_area_m2, address, postal_code, city, province, activity_description, art_name, study_date, sketch_url, sectors, is_pro_unlocked, unlocked_business_name, unlocked_cuit, updated_at"
       )
       .eq("user_id", user.id)
       .order("updated_at", { ascending: false })
@@ -113,14 +118,19 @@ export function CloudProjectsBar({
       const payload = {
         user_id: user.id,
         name: project.establishment.businessName || project.name || "Estudio sin título",
+        report_number: project.establishment.reportNumber ?? "",
         business_name: project.establishment.businessName,
         cuit: project.establishment.cuit,
+        site_name: project.establishment.siteName ?? "",
+        total_covered_area_m2: project.establishment.totalCoveredAreaM2 ?? null,
         address: project.establishment.address,
+        postal_code: project.establishment.postalCode ?? "",
         city: project.establishment.city,
         province: project.establishment.province,
         activity_description: project.establishment.activityDescription,
         art_name: project.establishment.artName,
         study_date: project.establishment.studyDate,
+        sketch_url: project.establishment.sketchDataUrl ?? null,
         sectors: project.sectors,
       };
 
@@ -174,14 +184,22 @@ export function CloudProjectsBar({
       unlockedBusinessName: row.unlocked_business_name ?? undefined,
       unlockedCuit: row.unlocked_cuit ?? undefined,
       establishment: {
+        reportNumber: row.report_number ?? "",
         businessName: row.business_name,
         cuit: row.cuit,
+        siteName: row.site_name ?? "",
+        totalCoveredAreaM2:
+          row.total_covered_area_m2 !== null && row.total_covered_area_m2 !== undefined
+            ? Number(row.total_covered_area_m2)
+            : undefined,
         address: row.address,
+        postalCode: row.postal_code ?? "",
         city: row.city,
         province: row.province,
         activityDescription: row.activity_description,
         artName: row.art_name,
         studyDate: row.study_date,
+        sketchDataUrl: row.sketch_url ?? undefined,
       },
       professional: project.professional,
       sectors:

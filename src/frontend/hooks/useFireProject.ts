@@ -188,9 +188,13 @@ function createInitialProject(): ProjectData {
     name: "Estudio de Carga de Fuego — Ejemplo",
     updatedAt: new Date().toISOString(),
     establishment: {
+      reportNumber: `IF-FC-${new Date().getFullYear()}-001`,
       businessName: "Logística del Sur S.R.L.",
       cuit: "30-71234567-9",
+      siteName: "Planta Principal",
+      totalCoveredAreaM2: 280,
       address: "Av. Hipólito Yrigoyen 2450",
+      postalCode: "1832",
       city: "Lomas de Zamora",
       province: "Buenos Aires",
       activityDescription: "Almacenamiento y distribución de mercadería general",
