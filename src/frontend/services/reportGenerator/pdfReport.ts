@@ -139,7 +139,7 @@ export function generatePdfReport({
       doc.setTextColor(220, 224, 230);
       doc.setFontSize(34);
       doc.setFont("helvetica", "bold");
-      doc.text("VERSIÓN GRATUITA — FUEGOCALC", pageWidth / 2, pageHeight / 2, {
+      doc.text("VERSIÓN GRATUITA — PrecisoHyS", pageWidth / 2, pageHeight / 2, {
         align: "center",
         angle: 42,
       });
@@ -168,7 +168,7 @@ export function generatePdfReport({
     doc.setTextColor(100, 116, 139);
     const footerLeft = isPro
       ? `${prof.companyName || prof.fullName || "Estudio de Higiene y Seguridad"} · Mat. ${prof.registrationNumber || "S/D"} · ${studyCode}`
-      : "Generado con FuegoCalc (Versión Gratuita) — Actualizá a Pro para marca blanca, logo y Word editable";
+      : "Generado con FuegoCalc · PrecisoHyS (Versión Gratuita) — Actualizá a Pro para marca blanca, logo y Word editable";
     doc.text(footerLeft, margin, pageHeight - 8.5);
     doc.text(`Página ${pageNum} de ${totalPages}`, pageWidth - margin, pageHeight - 8.5, {
       align: "right",

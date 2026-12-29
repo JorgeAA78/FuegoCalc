@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CreditCard, Flame, ShieldCheck } from "lucide-react";
+import { Flame, ShieldCheck } from "lucide-react";
 
 export function Footer() {
   return (
@@ -42,19 +42,35 @@ export function Footer() {
               </Link>
             </nav>
 
-            {/* Insignia de pagos seguros con Mercado Pago */}
-            <div className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-1.5 text-[11px] font-medium text-sky-900">
-              <CreditCard className="h-3.5 w-3.5 text-sky-600 shrink-0" />
-              <span>
-                Pagos seguros procesados por <strong>Mercado Pago</strong>
-              </span>
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+            {/* Logos de Preciso H&S y Mercado Pago */}
+            <div className="flex flex-wrap items-center gap-3 md:justify-end">
+              <div className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/preciso-hys-logo.png"
+                  alt="Preciso H&S"
+                  className="h-7 w-auto object-contain"
+                />
+              </div>
+
+              <div className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50/70 px-3 py-1.5 text-[11px] font-medium text-sky-900">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/mercado-pago-logo.webp"
+                  alt="Mercado Pago"
+                  className="h-6 w-6 object-contain shrink-0"
+                />
+                <span>
+                  Pagos seguros con <strong>Mercado Pago</strong>
+                </span>
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+              </div>
             </div>
           </div>
         </div>
 
         <div className="border-t border-slate-100 pt-5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-slate-500">
-          <p>© {new Date().getFullYear()} FuegoCalc. Todos los derechos reservados.</p>
+          <p>© {new Date().getFullYear()} FuegoCalc · PrecisoHyS. Todos los derechos reservados.</p>
           <p>
             Creado por{" "}
             <a

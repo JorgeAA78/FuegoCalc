@@ -108,7 +108,7 @@ export function ReportPreviewModal({
         className="pointer-events-none select-none absolute inset-0 flex items-center justify-center overflow-hidden"
       >
         <span className="-rotate-35 text-3xl sm:text-5xl font-extrabold tracking-widest text-slate-300/45 whitespace-nowrap">
-          VERSIÓN GRATUITA — FUEGOCALC
+          VERSIÓN GRATUITA — PrecisoHyS
         </span>
       </div>
     ) : null;

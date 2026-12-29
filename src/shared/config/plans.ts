@@ -31,7 +31,7 @@ export const PLANS: PlanDefinition[] = [
       "1 sector de incendio por proyecto",
       "Catálogo completo de poderes caloríficos (50+ materiales)",
       "Resultados en vivo: Qf, F, Medios de Escape, Potencial y códigos S/C/E",
-      "Resumen PDF descargable con marca de agua",
+      "Resumen PDF descargable con marca de agua (PrecisoHyS)",
       "Guardado local en tu navegador",
     ],
     limits: {
