@@ -11,6 +11,7 @@ import type {
   SectorCalculationResult,
 } from "@/shared/types/normativa";
 import { formatNumber, kcalToMJ, mjToKcal } from "@/shared/utils/formatters";
+import { NumericInput } from "@/frontend/components/NumericInput";
 
 interface MaterialsManagerProps {
   materials: MaterialEntry[];
@@ -147,12 +148,10 @@ export function MaterialsManager({
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Peso (kg)
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   min={1}
-                  step="any"
                   value={customWeight}
-                  onChange={(e) => setCustomWeight(Number(e.target.value) || 0)}
+                  onValueChange={setCustomWeight}
                   className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
               </div>
@@ -161,12 +160,10 @@ export function MaterialsManager({
                   Poder Calorífico ({customUnit === "MJ" ? "MJ/kg" : "kcal/kg"})
                 </label>
                 <div className="flex gap-1">
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
-                    step="any"
                     value={customCalorificInput}
-                    onChange={(e) => setCustomCalorificInput(Number(e.target.value) || 0)}
+                    onValueChange={setCustomCalorificInput}
                     className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
                   />
                   <button
@@ -279,15 +276,11 @@ export function MaterialsManager({
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                           Peso (kg)
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
-                          step="any"
                           value={mat.weightKg}
-                          onChange={(e) =>
-                            updateMaterial(mat.id, {
-                              weightKg: Math.max(0, Number(e.target.value) || 0),
-                            })
+                          onValueChange={(val) =>
+                            updateMaterial(mat.id, { weightKg: val })
                           }
                           className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-900"
                         />
@@ -296,15 +289,11 @@ export function MaterialsManager({
                         <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                           PC (MJ/kg)
                         </label>
-                        <input
-                          type="number"
+                        <NumericInput
                           min={0}
-                          step="0.01"
                           value={mat.calorificValueMJ}
-                          onChange={(e) =>
-                            updateMaterial(mat.id, {
-                              calorificValueMJ: Math.max(0, Number(e.target.value) || 0),
-                            })
+                          onValueChange={(val) =>
+                            updateMaterial(mat.id, { calorificValueMJ: val })
                           }
                           className="w-full min-h-[40px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900"
                         />
@@ -371,29 +360,21 @@ export function MaterialsManager({
                           </div>
                         </td>
                         <td className="py-2.5 px-2">
-                          <input
-                            type="number"
+                          <NumericInput
                             min={0}
-                            step="any"
                             value={mat.weightKg}
-                            onChange={(e) =>
-                              updateMaterial(mat.id, {
-                                weightKg: Math.max(0, Number(e.target.value) || 0),
-                              })
+                            onValueChange={(val) =>
+                              updateMaterial(mat.id, { weightKg: val })
                             }
                             className="w-24 rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-900"
                           />
                         </td>
                         <td className="py-2.5 px-2">
-                          <input
-                            type="number"
+                          <NumericInput
                             min={0}
-                            step="0.01"
                             value={mat.calorificValueMJ}
-                            onChange={(e) =>
-                              updateMaterial(mat.id, {
-                                calorificValueMJ: Math.max(0, Number(e.target.value) || 0),
-                              })
+                            onValueChange={(val) =>
+                              updateMaterial(mat.id, { calorificValueMJ: val })
                             }
                             className="w-24 rounded-md border border-slate-300 px-2 py-1 text-xs text-slate-900"
                           />
@@ -455,11 +436,10 @@ export function MaterialsManager({
             <label className="text-xs font-medium text-slate-600 whitespace-nowrap">
               Peso a agregar (kg):
             </label>
-            <input
-              type="number"
+            <NumericInput
               min={1}
               value={weightToAdd}
-              onChange={(e) => setWeightToAdd(Math.max(1, Number(e.target.value) || 0))}
+              onValueChange={setWeightToAdd}
               className="w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-900"
             />
           </div>

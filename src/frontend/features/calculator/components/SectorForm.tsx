@@ -14,6 +14,7 @@ import {
   OCCUPANCY_FACTOR_TABLE,
 } from "@/shared/data/normativeTables";
 import { PROTECTION_USE_OPTIONS } from "@/shared/data/protectionConditions";
+import { NumericInput } from "@/frontend/components/NumericInput";
 
 interface SectorFormProps {
   sector: SectorInput;
@@ -63,12 +64,11 @@ export function SectorForm({ sector, onChange }: SectorFormProps) {
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Superficie del Sector — S (m²) *
             </label>
-            <input
-              type="number"
+            <NumericInput
               min={1}
-              step="any"
               value={sector.areaM2}
-              onChange={(e) => update("areaM2", Math.max(1, Number(e.target.value) || 0))}
+              onValueChange={(val) => update("areaM2", val)}
+              placeholder="Ej: 280"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
             />
             <p className="mt-1 text-[11px] text-slate-500">
@@ -219,17 +219,12 @@ export function SectorForm({ sector, onChange }: SectorFormProps) {
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Pisos de la zona (Medios de Escape)
               </label>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
-                step={1}
+                integer
                 value={sector.escapeFloorsCount ?? 1}
-                onChange={(e) =>
-                  update(
-                    "escapeFloorsCount",
-                    Math.max(1, Math.floor(Number(e.target.value) || 1))
-                  )
-                }
+                onValueChange={(val) => update("escapeFloorsCount", val)}
+                placeholder="1"
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
               />
               <p className="mt-1 text-[10px] text-slate-500">
@@ -305,12 +300,11 @@ export function SectorForm({ sector, onChange }: SectorFormProps) {
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Altura Total del Edificio (m)
             </label>
-            <input
-              type="number"
+            <NumericInput
               min={0}
-              step="0.5"
               value={sector.buildingHeightM}
-              onChange={(e) => update("buildingHeightM", Math.max(0, Number(e.target.value) || 0))}
+              onValueChange={(val) => update("buildingHeightM", val)}
+              placeholder="Ej: 6"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
             />
           </div>
@@ -319,14 +313,12 @@ export function SectorForm({ sector, onChange }: SectorFormProps) {
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Cantidad de Pisos Altos (sin contar PB)
             </label>
-            <input
-              type="number"
+            <NumericInput
               min={0}
-              step={1}
+              integer
               value={sector.upperFloorsCount}
-              onChange={(e) =>
-                update("upperFloorsCount", Math.max(0, Math.floor(Number(e.target.value) || 0)))
-              }
+              onValueChange={(val) => update("upperFloorsCount", val)}
+              placeholder="0"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
             />
           </div>
