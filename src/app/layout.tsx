@@ -1,9 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { PlanProvider } from "@/frontend/hooks/usePlan";
 import { Navbar } from "@/frontend/layouts/Navbar";
 import { Footer } from "@/frontend/layouts/Footer";
+import { PwaManager } from "@/frontend/components/PwaManager";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -14,8 +15,34 @@ const inter = Inter({
 
 const SITE_URL = "https://fuegocalc.com.ar";
 
+export const viewport: Viewport = {
+  themeColor: "#ea580c",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
+  applicationName: "FuegoCalc",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "FuegoCalc",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
   title: {
     default: "FuegoCalc — Calculadora de Carga de Fuego (Decreto 351/79)",
     template: "%s | FuegoCalc",
@@ -71,6 +98,7 @@ export default function RootLayout({
       <body className="min-h-screen flex flex-col antialiased bg-slate-50 text-slate-900 font-sans">
         <PlanProvider>
           <Navbar />
+          <PwaManager />
           <main className="flex-1">{children}</main>
           <Footer />
         </PlanProvider>
